@@ -1,40 +1,33 @@
 # Master Style Sheet: zackdfilms-3d
 
 ## 1. Identity & Pacing Contract
-- **Format:** Vertical 9:16 (`1080x1920`, `30fps`), `28s–52s` total runtime (strict QA window: `15s–59s`).
-- **Immediate 2-Second Visual Hook:** Open mid-action on frame 0 with a dramatic anatomical/mechanical cutaway or extreme close-up. ZERO greetings ("Hey guys", "Did you know"), ZERO channel intros, ZERO filler.
-- **Shot Cadence:** `10–12` rapid cause-and-effect shots, each `2.5s–3.5s` long. Every shot advances a physical chain reaction ("When X happens -> Y compresses -> Z triggers").
-- **Narration Tone:** Crisp, authoritative, urgent, hyper-clear 8th-grade science/engineering explanation. Short punchy clauses (`7–13` words per shot, `~105–135` words total).
+- **Format:** Vertical 9:16 (`1080x1920`, `30fps`), `30s–45s` ideal runtime (strict QA window: `15s–59s`).
+- **Immediate 2-Second Visual Hook:** Open mid-action on frame 0 with an immediate 3D tabletop physics setup, cutaway, or dramatic visual riddle. ZERO greetings ("Hey guys", "Did you know"), ZERO channel intros.
+- **Shot Cadence:** `9–11` rapid cause-and-effect shots (`2.5s–3.8s` each). Every shot advances a physical chain reaction ("When X happens -> Y builds -> Z triggers").
+- **Narration Tone:** Crisp, authoritative, urgent, hyper-clear 8th-grade science/engineering explanation (`80–110` words total, Kokoro `am_michael` or `am_adam` at `1.10x`).
 
-## 2. Locked 3D Visual Style Suffix
+## 2. Locked 3D Visual DNA (Three.js + Reference Style)
+- **Backdrops:**
+  - **Tabletop / Engineering / Physics Shots:** Clean bright studio sky blue gradient (`#59B8FF` → `#8ED6FF`) with soft studio ground shadows and softbox PMREM reflections.
+  - **Planet / Orbital / Space Shots:** Crisp deep starfield space backdrop (`#050914` with sharp multi-scale stars).
+- **True 3D Motion (Zero Static Slides):** Every shot MUST animate real Three.js 3D objects deterministically via `update(t)`:
+  - Rotating magnets/planets, pulsing concentric magnetic field rings, 3D force arrows, rising meters/thermometers, animated glowing numeric stat callouts (e.g., `20,000 TIMES/SECOND`), camera orbits/dolly-ins, slow-motion impacts, sparks, and subtle camera shake.
+- **Legacy 2D Fallback Suffix (if Flux-3D is ever invoked):**
 ```text
-stylized 3D medical and mechanical cutaway animation, Blender Cycles render, Octane studio softbox lighting, subsurface scattering, clean anatomical cross-section, subtle rim light, crisp tactile PBR materials, shallow depth of field, high contrast dark slate background, vertical 9:16 composition, no text, no watermark, no labels
+stylized 3D medical and mechanical cutaway animation, Blender Cycles render, bright studio sky blue backdrop, softbox lighting, subsurface scattering, crisp tactile PBR materials, shallow depth of field, vertical 9:16 composition, no text, no watermark, no labels
 ```
 
 ## 3. Palette & Composition Tokens
-- **Background:** `#0b0f17` (deep studio slate)
-- **Accent Primary:** `#ff3b30` (surgical crimson alert highlight)
-- **Accent Secondary:** `#ffd60a` (high-visibility caption highlight)
-- **Text Primary:** `#ffffff` with `#000000` heavy stroke + drop shadow
-- **Vignette:** Subtle dark edge vignette (`rgba(5, 8, 14, 0.55)`) to lock focus center-frame
+- **Studio Sky Top:** `#59B8FF`
+- **Studio Sky Horizon:** `#8ED6FF`
+- **Accent Primary:** `#ff3b30` (3D force arrows / heat / impact ripple)
+- **Accent Secondary:** `#38bdf8` (glowing copper coil / electromagnetic field rings)
+- **Text Primary:** `#ffffff` bold white sans-serif
 
-## 4. Camera Motion & Cut Rules
-- **Continuous 2.5D Camera Motion:** Every shot MUST have smooth continuous movement—never a static still.
-- **Allowed `cameraMove` values:**
-  - `zoom-in` — slow push-in (`1.00 -> 1.14`) for rising tension or microscopic reveal
-  - `zoom-out` — pull-back reveal (`1.15 -> 1.02`) to show wider system context
-  - `pan-left` — horizontal slide (`+4% -> -4%` X at `1.10` scale) across cross-section
-  - `pan-right` — horizontal slide (`-4% -> +4%` X at `1.10` scale) following flow/motion
-  - `impact-shake` — rapid micro-jolt (`±12px` decay over first `0.45s`) + zoom punch (`1.18 -> 1.06`) for impacts, ruptures, or triggers
+## 4. YouTube Shorts Safe-Zone Captions
+- **Caption Style:** Clean, bold **white sans-serif captions (`1–3` words per beat)** with a crisp soft dark drop shadow (`0 3px 10px rgba(0,0,0,0.85)`) and thin subtle dark stroke—**NO neon boxes or karaoke highlight rectangles**.
+- **Placement:** Centered in the lower-third YouTube Shorts safe zone (`y` ~76%–82% height, clear of bottom `320px` and right `160px` on `1080x1920`).
 
-## 5. YouTube Shorts Safe-Zone Captions
-- **Caption Box Region:** Strictly centered inside safe zone:
-  - Clear of **top 220px** (status bar / search / tabs)
-  - Clear of **bottom 320px** (channel title, caption description, audio pill)
-  - Clear of **right 160px** (like, comment, share, remix buttons)
-  - Clear of **left 80px** (horizontal breathing room)
-- **Word-Pop Style:** Display `1–3` words per pop synced to Whisper word timestamps; active word scales (`1.12x`) in `#ffd60a` with bold uppercase condensed sans-serif typography, `#000000` outline, and crisp drop shadow.
-
-## 6. Procedural Cut SFX
-- **Allowed `sfx` cues:** `whoosh` (fast spatial transition), `thud` (heavy mechanical/internal impact), `pop` (microscopic trigger or sudden expansion).
-- **Mixing:** Subtle transient accents (`-14 dB` to `-18 dB` under voiceover), final master normalized to `-14 LUFS`.
+## 5. Audio Mastering & SFX
+- **Voiceover:** Kokoro TTS (`am_michael` / `am_adam` at `1.10x`), falling back cleanly to `edge-tts` (`en-US-AndrewNeural` @ `+10%`) if unavailable.
+- **Procedural Cut SFX & Ambient Bed:** Subtle cut SFX (`whoosh`, `thud`, `pop`, tension rise) + low-volume procedural ambient bed ducked under narration, mastered to `-14 LUFS`.

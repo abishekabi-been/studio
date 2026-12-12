@@ -8,6 +8,9 @@ __pycache__/
 
 # Ephemeral render workspace & media outputs
 tmp/
+episodes/*/audio/
+episodes/*/stills/
+episodes/*/silent.mp4
 export/*.mp4
 export/*.wav
 export/*.mp3

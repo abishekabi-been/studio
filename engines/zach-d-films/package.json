@@ -1,0 +1,12 @@
+{
+  "name": "zach-d-films-engine",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Three.js 3D deterministic render engine for AutoShorts Studio (cloud CI install only).",
+  "dependencies": {
+    "@fontsource/montserrat": "5.1.0",
+    "playwright": "1.49.1",
+    "three": "0.169.0"
+  }
+}

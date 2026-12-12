@@ -1,0 +1,158 @@
+// Usage:
+//   node render.mjs stills 0.5,3,7.2 out_dir [--episode induction-magnet]
+//   node render.mjs video out.mp4 [fps] [from] [to] [--episode induction-magnet]
+import { chromium } from 'playwright';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const ENGINE_DIR = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(ENGINE_DIR, '..', '..');
+
+const rawArgs = process.argv.slice(2);
+let episode = process.env.EPISODE || '';
+const posArgs = [];
+for (let i = 0; i < rawArgs.length; i += 1) {
+  if (rawArgs[i] === '--episode' && rawArgs[i + 1]) {
+    episode = rawArgs[i + 1];
+    i += 1;
+  } else if (rawArgs[i].startsWith('--episode=')) {
+    episode = rawArgs[i].slice('--episode='.length);
+  } else {
+    posArgs.push(rawArgs[i]);
+  }
+}
+
+const types = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
+  '.woff2': 'font/woff2',
+  '.m4a': 'audio/mp4',
+  '.json': 'application/json',
+};
+
+const server = http.createServer((req, res) => {
+  let reqPath;
+  try {
+    reqPath = path.posix.normalize('/' + decodeURIComponent(req.url.split('?')[0]));
+  } catch {
+    res.writeHead(400);
+    res.end();
+    return;
+  }
+  const resolved = path.resolve(REPO_ROOT, '.' + reqPath);
+  if (resolved.includes('\0') || (resolved !== REPO_ROOT && !resolved.startsWith(REPO_ROOT + path.sep))) {
+    res.writeHead(403);
+    res.end();
+    return;
+  }
+  fs.readFile(resolved, (err, data) => {
+    if (err) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    res.writeHead(200, { 'content-type': types[path.extname(resolved)] || 'application/octet-stream' });
+    res.end(data);
+  });
+}).listen(0, '127.0.0.1');
+
+if (!server.listening) {
+  await new Promise((ok, fail) => {
+    server.once('listening', ok);
+    server.once('error', fail);
+  });
+}
+const port = server.address().port;
+
+const useSwiftshader = process.env.GL === 'swiftshader' || process.env.CI === 'true';
+const GL = useSwiftshader
+  ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+  : ['--enable-gpu'];
+const BR = process.env.ANIM_BROWSER || (process.platform === 'win32' ? 'chrome' : 'bundled');
+const launch = (br) =>
+  chromium.launch({
+    ...(br === 'bundled' ? {} : { channel: br }),
+    args: [...GL, '--ignore-gpu-blocklist'],
+  });
+
+const browser = await launch(BR).catch((e) => {
+  if (process.env.ANIM_BROWSER || BR === 'bundled') throw e;
+  console.log(`[render] could not start ${BR}; using Playwright's Chromium`);
+  return launch('bundled');
+});
+
+const page = await browser.newPage({ viewport: { width: 720, height: 1280 }, deviceScaleFactor: 1 });
+page.on('console', (m) => {
+  if (m.type() === 'error' || m.type() === 'warning') console.log('[page]', m.text());
+});
+page.on('pageerror', (e) => {
+  console.error('[pageerror]', e.message);
+});
+
+const url = `http://127.0.0.1:${port}/engines/zach-d-films/index.html?render=1${
+  episode ? `&episode=${encodeURIComponent(episode)}` : ''
+}`;
+await page.goto(url);
+await page.waitForFunction(() => window.renderAt && window.ready);
+await page.evaluate(() => window.ready);
+
+const shot = () => page.screenshot({ clip: { x: 0, y: 0, width: 720, height: 1280 }, type: 'png' });
+
+const [mode, a, b, c, d] = posArgs;
+if (mode === 'stills') {
+  fs.mkdirSync(b, { recursive: true });
+  for (const t of a.split(',').map(Number)) {
+    const t0 = Date.now();
+    await page.evaluate((val) => window.renderAt(val), t);
+    const stamp = t.toFixed(2).padStart(6, '0');
+    fs.writeFileSync(path.join(b, `t_${stamp}.png`), await shot());
+    console.log('still', t.toFixed(2), `${Date.now() - t0} ms`);
+  }
+} else {
+  const fps = Number(b || 30);
+  const dur = await page.evaluate(() => window.DURATION);
+  const from = Number(c || 0);
+  const to = Math.min(Number(d || dur), dur);
+  const n0 = Math.round(from * fps);
+  const n1 = Math.floor(to * fps);
+
+  fs.mkdirSync(path.dirname(path.resolve(a)), { recursive: true });
+  const ff = spawn(
+    'ffmpeg',
+    [
+      '-y', '-v', 'error',
+      '-f', 'image2pipe',
+      '-framerate', String(fps),
+      '-c:v', 'png',
+      '-i', '-',
+      '-c:v', 'libx264',
+      '-preset', 'medium',
+      '-crf', '17',
+      '-pix_fmt', 'yuv420p',
+      a,
+    ],
+    { stdio: ['pipe', 'inherit', 'inherit'] }
+  );
+
+  const T0 = Date.now();
+  for (let n = n0; n < n1; n += 1) {
+    await page.evaluate((val) => window.renderAt(val), n / fps);
+    const buf = await shot();
+    if (!ff.stdin.write(buf)) await new Promise((r) => ff.stdin.once('drain', r));
+    if (n % 30 === 0) {
+      console.log(`frame ${n}/${n1} (${((Date.now() - T0) / (n - n0 + 1)).toFixed(0)} ms/frame)`);
+    }
+  }
+  ff.stdin.end();
+  const exitCode = await new Promise((r) => ff.on('close', r));
+  if (exitCode !== 0) {
+    throw new Error(`ffmpeg exited with code ${exitCode}`);
+  }
+}
+
+await browser.close();
+server.close();

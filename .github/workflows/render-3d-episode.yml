@@ -1,0 +1,96 @@
+name: Render 3D Episode (Three.js Engine)
+
+on:
+  workflow_dispatch:
+    inputs:
+      episode:
+        description: "Episode folder name under episodes/"
+        required: true
+        default: "induction-magnet"
+        type: string
+
+jobs:
+  render-3d-episode:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache npm, pip, Playwright, and Hugging Face models
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.npm
+            ~/.cache/pip
+            ~/.cache/huggingface
+            ~/.cache/ms-playwright
+          key: autoshorts-3d-${{ runner.os }}-${{ hashFiles('engines/zach-d-films/package.json', 'requirements.txt') }}
+          restore-keys: |
+            autoshorts-3d-${{ runner.os }}-
+
+      - name: Install system dependencies (FFmpeg & eSpeak-NG)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg espeak-ng
+
+      - name: Install Three.js engine Node dependencies & Playwright Chromium
+        working-directory: engines/zach-d-films
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Install Python dependencies (Kokoro, SoundFile, Faster-Whisper)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Stage A — Kokoro voiceover, Faster-Whisper alignment, and shot sync
+        run: |
+          python scripts/prepare_3d_episode.py --episode "${{ github.event.inputs.episode }}"
+
+      - name: Stage B1 — Render 6 diagnostic preview stills & contact sheet
+        env:
+          GL: swiftshader
+          ANIM_BROWSER: bundled
+        run: |
+          EP="${{ github.event.inputs.episode }}"
+          mkdir -p "episodes/${EP}/stills"
+          node engines/zach-d-films/render.mjs stills 1.5,5.0,11.5,18.5,25.5,32.5 "episodes/${EP}/stills" --episode "${EP}"
+          ffmpeg -y -pattern_type glob -i "episodes/${EP}/stills/t_*.png" -vf "scale=360:640,tile=3x2" "episodes/${EP}/stills/contact-sheet.png"
+
+      - name: Stage B2 — Render 30fps Three.js 3D video, master -14 LUFS audio, and run QA probe
+        env:
+          GL: swiftshader
+          ANIM_BROWSER: bundled
+        run: |
+          EP="${{ github.event.inputs.episode }}"
+          node engines/zach-d-films/render.mjs video "episodes/${EP}/silent.mp4" 30 --episode "${EP}"
+          node scripts/master_3d_audio.mjs \
+            --episode "${EP}" \
+            --silent-video "episodes/${EP}/silent.mp4" \
+            --out-mp4 "export/${EP}.mp4" \
+            --out-json "export/${EP}.json"
+
+      - name: Upload 3D Short MP4, contact sheet, and metadata artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 3d-${{ github.event.inputs.episode }}-${{ github.run_number }}
+          retention-days: 3
+          path: |
+            export/${{ github.event.inputs.episode }}.mp4
+            export/${{ github.event.inputs.episode }}.json
+            episodes/${{ github.event.inputs.episode }}/stills/contact-sheet.png
+            episodes/${{ github.event.inputs.episode }}/audio/timeline.json
