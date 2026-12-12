@@ -12,6 +12,7 @@
     "node": ">=22.0.0"
   },
   "dependencies": {
+    "gsap": "^3.12.7",
     "hyperframes": "latest"
   }
 }

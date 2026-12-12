@@ -130,7 +130,7 @@ function buildPlannerPrompts({ topic, styleSheet, mode, customClips }) {
     '  "scenes": [',
     '    {',
     '      "id": 1,',
-    '      "narration": "8-12 punchy spoken words per scene (~3.0-4.2s each)",',
+    '      "narration": "7-10 punchy spoken words per scene (~3.0-3.8s each)",',
     '      "visualPrompt": "concrete 3D cutaway scene description without text overlays",',
     '      "visualMode": "flux-3d | hyperframes-motion | custom-clip",',
     '      "cameraMove": "zoom-in | zoom-out | pan-left | pan-right | impact-shake",',
@@ -142,7 +142,7 @@ function buildPlannerPrompts({ topic, styleSheet, mode, customClips }) {
     'Hard constraints:',
     '- Produce between 10 and 12 scenes (target 11 scenes).',
     '- Scene 1 MUST start mid-action immediately with zero greetings ("Hey guys", "Did you know", etc.).',
-    '- Each of the 10-12 scenes MUST contain 8-12 punchy spoken words (95-125 words total across all scenes, targeting ~35-48 seconds of narration at 1.08x speed — never sparse fragments).',
+    '- Each of the 10-12 scenes MUST contain 7-10 punchy spoken words (80-110 words total across all scenes, targeting ~35-48 seconds of narration at 1.08x speed so the short stays well below 59s).',
     `- ${modeGuidance}`,
   ].join('\n');
 

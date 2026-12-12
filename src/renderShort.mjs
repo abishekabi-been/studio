@@ -52,11 +52,11 @@ function runCommand(cmd, args, cwd, extraEnv = {}) {
   });
 }
 
-async function runHyperframesCheck(compIndexPath, cwd) {
+async function runHyperframesCheck(compDir, cwd) {
   try {
     const { stdout, stderr } = await execFileAsync(
       process.platform === 'win32' ? 'npx.cmd' : 'npx',
-      ['--no-install', 'hyperframes', 'check', compIndexPath],
+      ['--no-install', 'hyperframes', 'check', compDir],
       {
         cwd,
         env: { ...process.env, HYPERFRAMES_TELEMETRY: '0' },
@@ -155,7 +155,7 @@ async function main() {
 
   const silentVideoPath = path.join(tmpDir, 'video_silent.mp4');
   console.log('[Stage 4] Running HyperFrames pre-render check...');
-  await runHyperframesCheck(comp.indexPath, rootDir);
+  await runHyperframesCheck(comp.compDir, rootDir);
 
   console.log('[Stage 4] Rendering HyperFrames composition via headless Chromium...');
   await runCommand(
@@ -164,7 +164,7 @@ async function main() {
       '--no-install',
       'hyperframes',
       'render',
-      comp.indexPath,
+      comp.compDir,
       '--output',
       silentVideoPath,
       '--fps',

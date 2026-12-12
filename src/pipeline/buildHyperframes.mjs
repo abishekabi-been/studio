@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readdir, writeFile } from 'node:fs/promises';
+import { access, copyFile, mkdir, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 function escapeHtml(str) {
@@ -123,7 +123,7 @@ function buildCaptionGroupsHtml(groups) {
     .join('\n');
 }
 
-function buildHtmlDocument({ storyboard, timedScenes, words, totalDuration }) {
+function buildHtmlDocument({ storyboard, timedScenes, words, totalDuration, hasLocalGsap }) {
   const palette = storyboard.stylePalette || {
     bg: '#0b0f17',
     accent: '#ff3b30',
@@ -394,10 +394,11 @@ function buildHtmlDocument({ storyboard, timedScenes, words, totalDuration }) {
     </div>
   </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
+  ${hasLocalGsap ? '<script src="./assets/gsap.min.js"></script>' : ''}
   <script>
     (function () {
       const CONFIG = ${JSON.stringify(timelineConfig)};
+      const HIGHLIGHT_COLOR = ${JSON.stringify(palette.highlight)};
 
       function buildGsapTimeline() {
         const tl = gsap.timeline({ paused: true });
@@ -442,8 +443,8 @@ function buildHtmlDocument({ storyboard, timedScenes, words, totalDuration }) {
 
           for (const w of g.words) {
             const wSel = '#' + w.id;
-            tl.set(wSel, { className: 'cap-word active' }, w.start);
-            tl.set(wSel, { className: 'cap-word' }, w.end);
+            tl.set(wSel, { color: HIGHLIGHT_COLOR, scale: 1.12 }, w.start);
+            tl.set(wSel, { color: '#ffffff', scale: 1.0 }, w.end);
           }
         }
 
@@ -533,10 +534,28 @@ export async function buildHyperframes({ storyboard, captions, rootDir = process
   try {
     const frameFiles = await readdir(framesDir);
     for (const file of frameFiles) {
+      if (file.startsWith('.')) continue;
       await copyFile(path.join(framesDir, file), path.join(assetsDir, file));
     }
   } catch {
     // No external frames needed in pure hyperframes-motion mode
+  }
+
+  // Bundle local GSAP into composition/assets/gsap.min.js so headless Chromium never hits external CDNs
+  let hasLocalGsap = false;
+  const gsapCandidates = [
+    path.join(rootDir, 'node_modules', 'gsap', 'dist', 'gsap.min.js'),
+    path.join(rootDir, 'node_modules', 'hyperframes', 'node_modules', 'gsap', 'dist', 'gsap.min.js'),
+  ];
+  for (const candidate of gsapCandidates) {
+    try {
+      await access(candidate);
+      await copyFile(candidate, path.join(assetsDir, 'gsap.min.js'));
+      hasLocalGsap = true;
+      break;
+    } catch {
+      // Try next candidate
+    }
   }
 
   const timingMap = new Map((captions.scenes || []).map((s) => [s.id, s]));
@@ -559,6 +578,7 @@ export async function buildHyperframes({ storyboard, captions, rootDir = process
     timedScenes,
     words: captions.words || [],
     totalDuration,
+    hasLocalGsap,
   });
 
   const indexPath = path.join(compDir, 'index.html');

@@ -65,8 +65,12 @@ jobs:
       - name: Install Node.js dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Ensure Playwright Chromium & system libs (if used by HyperFrames)
-        run: npx playwright install --with-deps chromium || true
+      - name: Ensure Playwright Chromium & log HyperFrames doctor
+        env:
+          HYPERFRAMES_TELEMETRY: "0"
+        run: |
+          npx playwright install --with-deps chromium || true
+          npx --no-install hyperframes doctor || true
 
       - name: Install Python dependencies
         run: |
