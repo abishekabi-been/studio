@@ -1,5 +1,6 @@
 // Usage:
 //   node render.mjs stills 0.5,3,7.2 out_dir [--episode induction-magnet]
+//   node render.mjs shots tmp/shots tmp/stills [fps] [--episode induction-magnet]
 //   node render.mjs video out.mp4 [fps] [from] [to] [--episode induction-magnet]
 import { chromium } from 'playwright';
 import http from 'node:http';
@@ -108,7 +109,9 @@ page.on('requestfailed', (req) => {
   console.error('[requestfailed]', msg);
 });
 
-const url = `http://127.0.0.1:${port}/engines/zach-d-films/index.html?render=1${
+const [mode, a, b, c, d] = posArgs;
+const nocapParam = mode === 'shots' ? '&nocap=1' : '';
+const url = `http://127.0.0.1:${port}/engines/zach-d-films/index.html?render=1${nocapParam}${
   episode ? `&episode=${encodeURIComponent(episode)}` : ''
 }`;
 await page.goto(url, { waitUntil: 'domcontentloaded' });
@@ -118,8 +121,8 @@ await page.waitForFunction(() => Boolean(window.renderAt && window.ready), { tim
 });
 await page.evaluate(() => window.ready);
 const glInfo = await page.evaluate(() => {
-  const c = document.querySelector('canvas');
-  const gl = c && (c.getContext('webgl2') || c.getContext('webgl'));
+  const cv = document.querySelector('canvas');
+  const gl = cv && (cv.getContext('webgl2') || cv.getContext('webgl'));
   if (!gl) return 'no-webgl-context';
   const dbg = gl.getExtension('WEBGL_debug_renderer_info');
   return dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
@@ -129,30 +132,11 @@ console.log('[render] WebGL renderer:', glInfo);
 const shotPng = () => page.screenshot({ clip: { x: 0, y: 0, width: 720, height: 1280 }, type: 'png' });
 const shotJpeg = () => page.screenshot({ clip: { x: 0, y: 0, width: 720, height: 1280 }, type: 'jpeg', quality: 92 });
 
-const [mode, a, b, c, d] = posArgs;
-if (mode === 'stills') {
-  fs.mkdirSync(b, { recursive: true });
-  const dur = await page.evaluate(() => window.DURATION);
-  const times = a === 'auto'
-    ? [0.05, 0.2, 0.36, 0.54, 0.74, 0.92].map((f) => Number((dur * f).toFixed(2)))
-    : a.split(',').map(Number);
-  for (const t of times) {
-    const t0 = Date.now();
-    await page.evaluate((val) => window.renderAt(val), t);
-    const stamp = t.toFixed(2).padStart(6, '0');
-    fs.writeFileSync(path.join(b, `t_${stamp}.png`), await shotPng());
-    console.log('still', t.toFixed(2), `${Date.now() - t0} ms`);
-  }
-} else {
-  const fps = Number(b || 24);
-  const dur = await page.evaluate(() => window.DURATION);
-  const from = Number(c || 0);
-  const to = Math.min(Number(d || dur), dur);
-  const n0 = Math.round(from * fps);
-  const n1 = Math.floor(to * fps);
+async function renderRangeToMp4(outMp4, fps, fromSec, toSec, label) {
+  const n0 = Math.round(fromSec * fps);
+  const n1 = Math.max(n0 + 1, Math.floor(toSec * fps));
   const totalFrames = Math.max(1, n1 - n0);
-
-  fs.mkdirSync(path.dirname(path.resolve(a)), { recursive: true });
+  fs.mkdirSync(path.dirname(path.resolve(outMp4)), { recursive: true });
   const ff = spawn(
     'ffmpeg',
     [
@@ -165,7 +149,7 @@ if (mode === 'stills') {
       '-preset', 'veryfast',
       '-crf', '16',
       '-pix_fmt', 'yuv420p',
-      a,
+      outMp4,
     ],
     { stdio: ['pipe', 'inherit', 'inherit'] }
   );
@@ -179,7 +163,7 @@ if (mode === 'stills') {
     if (done % 100 === 0 || n === n1 - 1) {
       const elapsedSec = ((Date.now() - T0) / 1000).toFixed(1);
       const msPerFrame = ((Date.now() - T0) / done).toFixed(0);
-      console.log(`[Stage B2] Rendered ${done}/${totalFrames} frames (${elapsedSec}s elapsed, ${msPerFrame} ms/frame)`);
+      console.log(`[${label}] Rendered ${done}/${totalFrames} frames (${elapsedSec}s elapsed, ${msPerFrame} ms/frame)`);
     }
   }
   ff.stdin.end();
@@ -187,6 +171,47 @@ if (mode === 'stills') {
   if (exitCode !== 0) {
     throw new Error(`ffmpeg exited with code ${exitCode}`);
   }
+}
+
+if (mode === 'stills') {
+  fs.mkdirSync(b, { recursive: true });
+  const dur = await page.evaluate(() => window.DURATION);
+  const times = a === 'auto'
+    ? [0.05, 0.2, 0.36, 0.54, 0.74, 0.92].map((f) => Number((dur * f).toFixed(2)))
+    : a.split(',').map(Number);
+  for (const t of times) {
+    const t0 = Date.now();
+    await page.evaluate((val) => window.renderAt(val), t);
+    const stamp = t.toFixed(2).padStart(6, '0');
+    fs.writeFileSync(path.join(b, `t_${stamp}.png`), await shotPng());
+    console.log('still', t.toFixed(2), `${Date.now() - t0} ms`);
+  }
+} else if (mode === 'shots') {
+  const shotsDir = a;
+  const stillsDir = b;
+  const fps = Number(c || 24);
+  fs.mkdirSync(shotsDir, { recursive: true });
+  fs.mkdirSync(stillsDir, { recursive: true });
+  const meta = await page.evaluate(() => window.SHOTS_META || []);
+  for (const m of meta) {
+    const overridePath = episode
+      ? path.join(REPO_ROOT, 'episodes', episode, 'clips', `${m.id}.mp4`)
+      : '';
+    if (overridePath && fs.existsSync(overridePath)) {
+      console.log(`[threejs] Skipping ${m.id} (Tier 2 clip override present)`);
+      continue;
+    }
+    const midT = m.start + (m.end - m.start) * 0.55;
+    await page.evaluate((val) => window.renderAt(val), midT);
+    fs.writeFileSync(path.join(stillsDir, `${m.id}.png`), await shotPng());
+    await renderRangeToMp4(path.join(shotsDir, `${m.id}.mp4`), fps, m.start, m.end, m.id);
+  }
+} else {
+  const fps = Number(b || 24);
+  const dur = await page.evaluate(() => window.DURATION);
+  const from = Number(c || 0);
+  const to = Math.min(Number(d || dur), dur);
+  await renderRangeToMp4(a, fps, from, to, 'Stage B2');
 }
 
 await browser.close();

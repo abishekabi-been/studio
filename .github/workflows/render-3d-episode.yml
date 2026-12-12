@@ -1,4 +1,4 @@
-name: Render 3D Episode (Three.js Engine)
+name: Render 3D Episode (2-Tier Studio Pipeline)
 
 on:
   workflow_dispatch:
@@ -8,6 +8,23 @@ on:
         required: true
         default: "induction-magnet"
         type: string
+      engine:
+        description: "Tier 1 3D engine (hybrid-auto uses Blender Studio when blender_shots.py exists)"
+        required: true
+        default: "hybrid-auto"
+        type: choice
+        options:
+          - hybrid-auto
+          - blender-studio
+          - threejs-pbr
+      strict_critic:
+        description: "Run Gemini Visual Critic & generate Tier 2 Google Flow escalation prompts if any shot < 8.5"
+        required: true
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
 
 jobs:
   render-3d-episode:
@@ -28,7 +45,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Cache npm, pip, Playwright, and Hugging Face models
+      - name: Cache npm, pip, Playwright, Hugging Face models, and Blender 4.2
         uses: actions/cache@v4
         with:
           path: |
@@ -36,16 +53,32 @@ jobs:
             ~/.cache/pip
             ~/.cache/huggingface
             ~/.cache/ms-playwright
-          key: autoshorts-3d-${{ runner.os }}-${{ hashFiles('engines/zach-d-films/package.json', 'requirements.txt') }}
+            ~/.cache/blender
+          key: autoshorts-phase2-${{ runner.os }}-${{ hashFiles('engines/zach-d-films/package.json', 'requirements.txt') }}
           restore-keys: |
-            autoshorts-3d-${{ runner.os }}-
+            autoshorts-phase2-${{ runner.os }}-
 
-      - name: Install system dependencies (FFmpeg & eSpeak-NG)
+      - name: Install system dependencies (FFmpeg, eSpeak-NG, Fonts, Blender runtime libs)
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg espeak-ng
+          sudo apt-get install -y ffmpeg espeak-ng fonts-dejavu-core libgl1 libxrender1 libxi6 libxxf86vm1 libxfixes3 libxkbcommon0 libsm6 xz-utils wget
+
+      - name: Install Headless Blender 4.2.3 (cached)
+        if: inputs.engine != 'threejs-pbr'
+        run: |
+          BLENDER_VER="4.2.3"
+          CACHE_DIR="$HOME/.cache/blender/blender-${BLENDER_VER}-linux-x64"
+          if [ ! -x "${CACHE_DIR}/blender" ]; then
+            mkdir -p "$HOME/.cache/blender"
+            wget -q "https://download.blender.org/release/Blender4.2/blender-${BLENDER_VER}-linux-x64.tar.xz" -O /tmp/blender.tar.xz
+            tar -xf /tmp/blender.tar.xz -C "$HOME/.cache/blender"
+            rm -f /tmp/blender.tar.xz
+          fi
+          sudo ln -sf "${CACHE_DIR}/blender" /usr/local/bin/blender
+          blender --version
 
       - name: Install Three.js engine Node dependencies & Playwright Chromium
+        if: inputs.engine == 'threejs-pbr' || inputs.engine == 'hybrid-auto'
         working-directory: engines/zach-d-films
         run: |
           npm install --no-audit --no-fund
@@ -58,39 +91,85 @@ jobs:
 
       - name: Stage A — Kokoro voiceover, Faster-Whisper alignment, and shot sync
         run: |
-          python scripts/prepare_3d_episode.py --episode "${{ github.event.inputs.episode }}"
+          python scripts/prepare_3d_episode.py --episode "${{ inputs.episode }}"
 
-      - name: Stage B1 — Render 6 diagnostic preview stills & contact sheet
+      - name: Stage B — Tier 1 Per-Shot 3D Render (Blender Studio or Three.js PBR)
         env:
           GL: swiftshader
           ANIM_BROWSER: bundled
         run: |
-          EP="${{ github.event.inputs.episode }}"
-          mkdir -p "episodes/${EP}/stills"
-          node engines/zach-d-films/render.mjs stills auto "episodes/${EP}/stills" --episode "${EP}"
-          ffmpeg -y -pattern_type glob -i "episodes/${EP}/stills/t_*.png" -vf "scale=360:640,tile=3x2" "episodes/${EP}/stills/contact-sheet.png"
+          EP="${{ inputs.episode }}"
+          ENG="${{ inputs.engine }}"
+          mkdir -p tmp/shots tmp/stills
+          if [ "$ENG" = "blender-studio" ] || { [ "$ENG" = "hybrid-auto" ] && [ -f "episodes/${EP}/blender_shots.py" ]; }; then
+            echo "Running Tier 1 Engine: blender-studio"
+            blender --background --python engines/blender-studio/render_episode.py -- \
+              --episode "${EP}" \
+              --shots-dir tmp/shots \
+              --stills-dir tmp/stills \
+              --fps 24 \
+              --samples 6 \
+              --still-samples 20 \
+              --res-x 540 \
+              --res-y 960
+          else
+            echo "Running Tier 1 Engine: threejs-pbr"
+            node engines/zach-d-films/render.mjs shots tmp/shots tmp/stills 24 --episode "${EP}"
+          fi
 
-      - name: Stage B2 — Render 3D video (24fps Three.js -> 30fps 1080x1920), master -14 LUFS audio, and run QA probe
+      - name: Stage C — Multimodal Visual Critic & Tier 2 Google Flow Escalation Pack
         env:
-          GL: swiftshader
-          ANIM_BROWSER: bundled
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          EP="${{ github.event.inputs.episode }}"
-          node engines/zach-d-films/render.mjs video "episodes/${EP}/silent.mp4" 24 --episode "${EP}"
-          node scripts/master_3d_audio.mjs \
+          EP="${{ inputs.episode }}"
+          node scripts/visual_critic.mjs \
             --episode "${EP}" \
-            --silent-video "episodes/${EP}/silent.mp4" \
-            --out-mp4 "export/${EP}.mp4" \
-            --out-json "export/${EP}.json"
+            --stills-dir tmp/stills \
+            --out "export/${EP}-critic.json" \
+            --threshold 8.5
+          if [ "${{ inputs.strict_critic }}" = "true" ]; then
+            node scripts/escalate_to_flow.mjs \
+              --episode "${EP}" \
+              --critic "export/${EP}-critic.json"
+          fi
 
-      - name: Upload 3D Short MP4, contact sheet, and metadata artifacts
+      - name: Stage D — Tier 1 + Tier 2 Hybrid Assembly, ASS Captions, -14 LUFS Audio & QA Gate
+        run: |
+          EP="${{ inputs.episode }}"
+          ENG="${{ inputs.engine }}"
+          node scripts/assemble_hybrid.mjs \
+            --episode "${EP}" \
+            --shots-dir tmp/shots \
+            --out-mp4 "export/${EP}.mp4" \
+            --out-json "export/${EP}.json" \
+            --engine "${ENG}"
+
+      - name: Stage E — Final-Pass Visual Critic (including Lower-Third Captions)
+        if: inputs.strict_critic == 'true'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          EP="${{ inputs.episode }}"
+          node scripts/visual_critic.mjs \
+            --episode "${EP}" \
+            --stills-dir tmp/final_stills \
+            --out "export/${EP}-final-critic.json" \
+            --threshold 8.5 \
+            --final-pass
+
+      - name: Upload Hybrid 3D Short, Contact Sheet, Critic & Escalation Artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: 3d-${{ github.event.inputs.episode }}-${{ github.run_number }}
+          name: 3d-${{ inputs.episode }}-${{ github.run_number }}
           retention-days: 3
+          if-no-files-found: ignore
           path: |
-            export/${{ github.event.inputs.episode }}.mp4
-            export/${{ github.event.inputs.episode }}.json
-            episodes/${{ github.event.inputs.episode }}/stills/contact-sheet.png
-            episodes/${{ github.event.inputs.episode }}/audio/timeline.json
+            export/${{ inputs.episode }}.mp4
+            export/${{ inputs.episode }}.json
+            export/${{ inputs.episode }}-critic.json
+            export/${{ inputs.episode }}-final-critic.json
+            export/${{ inputs.episode }}-escalation.json
+            export/${{ inputs.episode }}-flow-prompts.md
+            episodes/${{ inputs.episode }}/stills/contact-sheet.png
+            episodes/${{ inputs.episode }}/audio/timeline.json

@@ -5,9 +5,11 @@ import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const qs = new URLSearchParams(location.search);
 const episodeName = qs.get('episode');
+const hideCaptions = qs.get('nocap') === '1';
 const shotsModulePath = episodeName
   ? `../../../episodes/${encodeURIComponent(episodeName)}/src/shots.js`
   : './shots.js';
@@ -49,23 +51,7 @@ export function skyMaterial() {
   });
 }
 const pmrem = new THREE.PMREMGenerator(renderer);
-const envScene = new THREE.Scene();
-{
-  const s = new THREE.Mesh(new THREE.SphereGeometry(20, 64, 32), skyMaterial());
-  s.material.toneMapped = true; envScene.add(s);
-  const u = s.material.uniforms;
-  u.top.value.set(0x9aa6b6); u.mid.value.set(0xb7c2cf); u.horizon.value.set(0xe2e6ea); u.floorC.value.set(0x5c6066);
-  const panel = (w, h, pos, inten) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(inten, inten, inten), side: THREE.DoubleSide }));
-    m.position.set(...pos); m.lookAt(0, 0, 0); envScene.add(m);
-  };
-  panel(8, 4, [-6, 8, 6], 3.2);   // key softbox
-  panel(4, 10, [9, 3, -2], 1.6); // rim strip
-  panel(10, 3, [0, 4, -9], 1.0);
-  const fl = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshBasicMaterial({ color: 0x7d8fa6 }));
-  fl.rotation.x = -Math.PI / 2; fl.position.y = -1.2; fl.material.color.set(0x55595f); envScene.add(fl);
-}
-const envTex = pmrem.fromScene(envScene, 0.02).texture;
+const envTex = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
 
 function createSpaceBackdrop() {
   const group = new THREE.Group();
@@ -178,6 +164,11 @@ function getShot(i) {
 }
 
 window.DURATION = DURATION;
+window.SHOTS_META = SHOTS.map((s, i) => ({
+  id: `shot-${String(i + 1).padStart(2, '0')}`,
+  start: s.start,
+  end: s.end,
+}));
 window.renderAt = (t) => {
   let idx = SHOTS.findIndex(s => t >= s.start && t < s.end);
   if (idx < 0) idx = SHOTS.length - 1;
@@ -205,8 +196,12 @@ window.renderAt = (t) => {
     renderer.render(shot.scene, cam);
   }
   // captions + fades
-  const c = CAPTIONS.filter(c => t >= c[0]).pop();
-  capEl.textContent = c && (c[2] == null || t < c[2]) ? c[1] : '';
+  if (hideCaptions) {
+    capEl.textContent = '';
+  } else {
+    const c = CAPTIONS.filter(c => t >= c[0]).pop();
+    capEl.textContent = c && (c[2] == null || t < c[2]) ? c[1] : '';
+  }
   let f = 0;
   for (const [a, b, c2, d] of FADES) if (t >= a && t < d) f = Math.max(f, t < b ? (t - a) / (b - a) : t < c2 ? 1 : (d - t) / (d - c2));
   fadeEl.style.opacity = f;
