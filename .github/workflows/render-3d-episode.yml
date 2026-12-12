@@ -4,10 +4,20 @@ on:
   workflow_dispatch:
     inputs:
       episode:
-        description: "Episode folder name under episodes/"
+        description: "Episode folder name under episodes/ (e.g. induction-magnet, move-everest-test, spinning-ring-town)"
         required: true
         default: "induction-magnet"
         type: string
+      style:
+        description: "Visual style track (auto infers from episode name)"
+        required: true
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - zackdfilms-3d
+          - mega-engineering-3d
+          - blocky-3d-story
       engine:
         description: "Tier 1 3D engine (hybrid-auto uses Blender Studio when blender_shots.py exists)"
         required: true
@@ -122,23 +132,28 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           EP="${{ inputs.episode }}"
+          STYLE="${{ inputs.style }}"
           node scripts/visual_critic.mjs \
             --episode "${EP}" \
+            --style "${STYLE}" \
             --stills-dir tmp/stills \
             --out "export/${EP}-critic.json" \
             --threshold 8.5
           if [ "${{ inputs.strict_critic }}" = "true" ]; then
             node scripts/escalate_to_flow.mjs \
               --episode "${EP}" \
+              --style "${STYLE}" \
               --critic "export/${EP}-critic.json"
           fi
 
       - name: Stage D — Tier 1 + Tier 2 Hybrid Assembly, ASS Captions, -14 LUFS Audio & QA Gate
         run: |
           EP="${{ inputs.episode }}"
+          STYLE="${{ inputs.style }}"
           ENG="${{ inputs.engine }}"
           node scripts/assemble_hybrid.mjs \
             --episode "${EP}" \
+            --style "${STYLE}" \
             --shots-dir tmp/shots \
             --out-mp4 "export/${EP}.mp4" \
             --out-json "export/${EP}.json" \
@@ -150,8 +165,10 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           EP="${{ inputs.episode }}"
+          STYLE="${{ inputs.style }}"
           node scripts/visual_critic.mjs \
             --episode "${EP}" \
+            --style "${STYLE}" \
             --stills-dir tmp/final_stills \
             --out "export/${EP}-final-critic.json" \
             --threshold 8.5 \

@@ -14,8 +14,11 @@ from pathlib import Path
 import bpy
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+ENGINE_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(ENGINE_DIR))
 import studio_core  # noqa: E402
+import mega_eng_kit  # noqa: E402, F401
+import blocky_kit  # noqa: E402, F401
 
 
 def parse_args():

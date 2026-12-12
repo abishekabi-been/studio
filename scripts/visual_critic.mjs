@@ -15,9 +15,17 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
+function resolveStyle(styleArg, episode) {
+  if (styleArg && styleArg !== 'auto') return styleArg;
+  if (/everest|mega/i.test(episode)) return 'mega-engineering-3d';
+  if (/ring|town|blocky/i.test(episode)) return 'blocky-3d-story';
+  return 'zackdfilms-3d';
+}
+
 function parseArgs(argv) {
   const opts = {
     episode: 'induction-magnet',
+    style: 'auto',
     stillsDir: 'tmp/stills',
     out: '',
     threshold: 8.5,
@@ -26,11 +34,13 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === '--episode' && argv[i + 1]) opts.episode = argv[++i];
+    else if (a === '--style' && argv[i + 1]) opts.style = argv[++i];
     else if (a === '--stills-dir' && argv[i + 1]) opts.stillsDir = argv[++i];
     else if (a === '--out' && argv[i + 1]) opts.out = argv[++i];
     else if (a === '--threshold' && argv[i + 1]) opts.threshold = Number(argv[++i]) || 8.5;
     else if (a === '--final-pass') opts.finalPass = true;
   }
+  opts.style = resolveStyle(opts.style, opts.episode);
   if (!opts.out) opts.out = path.join('export', `${opts.episode}-critic.json`);
   return opts;
 }
@@ -55,27 +65,34 @@ function extractJsonObject(raw) {
   }
 }
 
-async function loadReferenceKeyframes(rootDir) {
-  const refDir = path.join(rootDir, 'style-reference', 'ref-keyframes');
-  try {
-    const files = (await readdir(refDir))
-      .filter((f) => /\.(png|jpe?g)$/i.test(f))
-      .sort()
-      .slice(0, 6);
-    const parts = [];
-    for (const f of files) {
-      const full = path.join(refDir, f);
-      const buf = await readFile(full);
-      parts.push({
-        name: f,
-        mimeType: mimeFromExt(full),
-        data: buf.toString('base64'),
-      });
+async function loadReferenceKeyframes(rootDir, styleName) {
+  const candidates = [
+    path.join(rootDir, 'style-reference', 'ref-keyframes', styleName),
+    path.join(rootDir, 'style-reference', 'ref-keyframes'),
+  ];
+  for (const refDir of candidates) {
+    try {
+      const files = (await readdir(refDir))
+        .filter((f) => /\.(png|jpe?g)$/i.test(f))
+        .sort()
+        .slice(0, 6);
+      if (files.length === 0) continue;
+      const parts = [];
+      for (const f of files) {
+        const full = path.join(refDir, f);
+        const buf = await readFile(full);
+        parts.push({
+          name: f,
+          mimeType: mimeFromExt(full),
+          data: buf.toString('base64'),
+        });
+      }
+      return parts;
+    } catch {
+      // Try fallback folder
     }
-    return parts;
-  } catch {
-    return [];
   }
+  return [];
 }
 
 async function ensureTier2Still(epDir, stillsDir, shotId) {
@@ -97,6 +114,8 @@ async function ensureTier2Still(epDir, stillsDir, shotId) {
 async function gradeShotWithGemini({
   apiKey,
   model,
+  styleName,
+  styleSheetText,
   rubricText,
   refFrames,
   shotId,
@@ -109,13 +128,16 @@ async function gradeShotWithGemini({
   const parts = [
     {
       text: [
-        'You are a strict 3D Animation Visual Critic grading a YouTube Shorts frame against the @zackdfilms visual standard.',
+        `You are a strict 3D Animation Visual Critic grading a YouTube Shorts frame for style track "${styleName}".`,
         finalPass
           ? 'This is the FINAL ASSEMBLED pass (evaluate all 6 dimensions including Lower-Third Caption Legibility).'
           : 'This is a PRE-CAPTION raw 3D shot render (score captions=9.0 placeholder unless hero geometry blocks the lower-third caption band y=76-82%).',
         `Shot ID: ${shotId}`,
         narration ? `Spoken narration during this shot: "${narration}"` : '',
         `Passing score threshold: ${threshold}/10`,
+        '',
+        `=== STYLE BENCHMARK (${styleName}) ===`,
+        styleSheetText,
         '',
         '=== MASTER RUBRIC ===',
         rubricText,
@@ -200,7 +222,13 @@ async function main() {
 
   await mkdir(path.dirname(outPath), { recursive: true });
   const rubricText = await readFile(path.join(rootDir, 'styles', 'zackdfilms-master-rubric.md'), 'utf8');
-  const refFrames = await loadReferenceKeyframes(rootDir);
+  let styleSheetText = '';
+  try {
+    styleSheetText = await readFile(path.join(rootDir, 'styles', `${opts.style}.md`), 'utf8');
+  } catch {
+    styleSheetText = '';
+  }
+  const refFrames = await loadReferenceKeyframes(rootDir, opts.style);
 
   let scriptSentences = [];
   try {
@@ -257,6 +285,8 @@ async function main() {
         const graded = await gradeShotWithGemini({
           apiKey,
           model,
+          styleName: opts.style,
+          styleSheetText,
           rubricText,
           refFrames,
           shotId,
@@ -291,6 +321,7 @@ async function main() {
 
   const report = {
     episode: opts.episode,
+    style: opts.style,
     model,
     threshold: opts.threshold,
     final_pass: opts.finalPass,

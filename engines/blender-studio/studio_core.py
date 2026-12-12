@@ -1,8 +1,9 @@
 """
 Headless Blender 4.x (`bpy`) procedural studio core for AutoShorts Studio.
-Implements AgX color management, procedural studio-sky / space worlds,
-3-point softbox area lighting, Principled BSDF PBR shaders with procedural
-noise bump/roughness, beveled smooth meshes, and tracked camera DoF.
+Supports all three calibrated tracks:
+  - `zackdfilms-3d` (studio-sky / space)
+  - `mega-engineering-3d` (alpine daylight / subterranean magma / orbital)
+  - `blocky-3d-story` (act1_daylight / act2_underground / act3_climax)
 """
 
 import math
@@ -31,6 +32,7 @@ def configure_cycles_agx(
     res_y=960,
     fps=24,
     samples=10,
+    high_contrast=False,
 ):
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
@@ -53,17 +55,16 @@ def configure_cycles_agx(
     scene.render.resolution_percentage = 100
     scene.render.fps = int(fps)
 
-    # AgX Color Management
     try:
         scene.view_settings.view_transform = "AgX"
-        scene.view_settings.look = "AgX - Medium High Contrast"
+        scene.view_settings.look = "AgX - High Contrast" if high_contrast else "AgX - Medium High Contrast"
     except Exception:
         try:
             scene.view_settings.view_transform = "Filmic"
             scene.view_settings.look = "Medium High Contrast"
         except Exception:
             pass
-    scene.view_settings.exposure = 0.15
+    scene.view_settings.exposure = 0.2
 
 
 def setup_studio_world(scene, mode="studio-sky"):
@@ -79,35 +80,56 @@ def setup_studio_world(scene, mode="studio-sky"):
     if mode == "space":
         tex_coord = nt.nodes.new("ShaderNodeTexCoord")
         vor = nt.nodes.new("ShaderNodeTexVoronoi")
-        vor.inputs["Scale"].default_value = 90.0
+        vor.inputs["Scale"].default_value = 95.0
         ramp = nt.nodes.new("ShaderNodeValToRGB")
         ramp.color_ramp.elements[0].position = 0.0
-        ramp.color_ramp.elements[0].color = (0.95, 0.97, 1.0, 1.0)
-        ramp.color_ramp.elements[1].position = 0.055
-        ramp.color_ramp.elements[1].color = (0.008, 0.015, 0.038, 1.0)
+        ramp.color_ramp.elements[0].color = (0.98, 0.99, 1.0, 1.0)
+        ramp.color_ramp.elements[1].position = 0.05
+        ramp.color_ramp.elements[1].color = (0.006, 0.012, 0.032, 1.0)
         nt.links.new(tex_coord.outputs["Generated"], vor.inputs["Vector"])
         nt.links.new(vor.outputs["Distance"], ramp.inputs["Fac"])
         nt.links.new(ramp.outputs["Color"], bg.inputs["Color"])
         bg.inputs["Strength"].default_value = 1.0
         return
 
-    # Bright @zackdfilms studio sky blue gradient (#59B8FF -> #8ED6FF)
+    if mode == "act2_underground":
+        bg.inputs["Color"].default_value = (0.018, 0.016, 0.024, 1.0)
+        bg.inputs["Strength"].default_value = 0.55
+        return
+
+    if mode == "act3_climax":
+        tex_coord = nt.nodes.new("ShaderNodeTexCoord")
+        sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+        ramp = nt.nodes.new("ShaderNodeValToRGB")
+        ramp.color_ramp.elements[0].position = 0.38
+        ramp.color_ramp.elements[0].color = (0.85, 0.28, 0.12, 1.0)
+        ramp.color_ramp.elements[1].position = 0.78
+        ramp.color_ramp.elements[1].color = (0.24, 0.07, 0.22, 1.0)
+        nt.links.new(tex_coord.outputs["Generated"], sep.inputs["Vector"])
+        nt.links.new(sep.outputs["Z"], ramp.inputs["Fac"])
+        nt.links.new(ramp.outputs["Color"], bg.inputs["Color"])
+        bg.inputs["Strength"].default_value = 1.05
+        return
+
+    # studio-sky / act1_daylight / alpine-daylight
     tex_coord = nt.nodes.new("ShaderNodeTexCoord")
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
     ramp = nt.nodes.new("ShaderNodeValToRGB")
-    ramp.color_ramp.elements[0].position = 0.35
-    ramp.color_ramp.elements[0].color = (0.31, 0.62, 0.96, 1.0)  # horizon #8ED6FF-ish linear
-    ramp.color_ramp.elements[1].position = 0.78
-    ramp.color_ramp.elements[1].color = (0.08, 0.36, 0.85, 1.0)  # top studio sky blue
+    ramp.color_ramp.elements[0].position = 0.36
+    ramp.color_ramp.elements[0].color = (0.34, 0.68, 0.98, 1.0) if mode == "alpine" else (0.31, 0.64, 0.97, 1.0)
+    ramp.color_ramp.elements[1].position = 0.80
+    ramp.color_ramp.elements[1].color = (0.07, 0.34, 0.86, 1.0)
     nt.links.new(tex_coord.outputs["Generated"], sep.inputs["Vector"])
     nt.links.new(sep.outputs["Z"], ramp.inputs["Fac"])
     nt.links.new(ramp.outputs["Color"], bg.inputs["Color"])
     bg.inputs["Strength"].default_value = 1.15
 
 
-def setup_three_point_lights(scene, target_loc=(0.0, 0.0, 1.0)):
-    col = bpy.data.collections.new("COL_Lights")
-    scene.collection.children.link(col)
+def setup_three_point_lights(scene, target_loc=(0.0, 0.0, 1.0), key_energy=480.0, rim_energy=640.0, fill_energy=155.0):
+    col = bpy.data.collections.get("COL_Lights")
+    if not col:
+        col = bpy.data.collections.new("COL_Lights")
+        scene.collection.children.link(col)
 
     target = bpy.data.objects.new("EMPTY_LightTarget", None)
     target.location = target_loc
@@ -127,10 +149,19 @@ def setup_three_point_lights(scene, target_loc=(0.0, 0.0, 1.0)):
         c.up_axis = "UP_Y"
         return lobj
 
-    add_area("LGT_Key_Main", (-2.6, -2.8, 3.6), energy=420.0, size=2.8, color=(1.0, 0.97, 0.92))
-    add_area("LGT_Fill_Soft", (3.0, -2.4, 2.3), energy=170.0, size=4.2, color=(0.86, 0.94, 1.0))
-    add_area("LGT_Rim_Back", (1.2, 3.2, 2.9), energy=520.0, size=2.2, color=(0.88, 0.95, 1.0))
+    add_area("LGT_Key_Main", (-2.6, -2.8, 3.8), energy=key_energy, size=2.6, color=(1.0, 0.97, 0.92))
+    add_area("LGT_Fill_Soft", (3.2, -2.4, 2.3), energy=fill_energy, size=4.4, color=(0.82, 0.93, 1.0))
+    add_area("LGT_Rim_Back", (1.2, 3.2, 3.0), energy=rim_energy, size=2.0, color=(0.88, 0.96, 1.0))
     return target
+
+
+def setup_3act_lighting(scene, act="act1_daylight", target_loc=(0.0, 0.0, 1.0)):
+    setup_studio_world(scene, act)
+    if act == "act2_underground":
+        return setup_three_point_lights(scene, target_loc, key_energy=140.0, rim_energy=320.0, fill_energy=55.0)
+    if act == "act3_climax":
+        return setup_three_point_lights(scene, target_loc, key_energy=340.0, rim_energy=750.0, fill_energy=110.0)
+    return setup_three_point_lights(scene, target_loc, key_energy=520.0, rim_energy=620.0, fill_energy=165.0)
 
 
 def make_pbr_material(
@@ -170,8 +201,8 @@ def make_pbr_material(
         tex_coord = nt.nodes.new("ShaderNodeTexCoord")
         noise = nt.nodes.new("ShaderNodeTexNoise")
         noise.inputs["Scale"].default_value = noise_scale
-        noise.inputs["Detail"].default_value = 5.0
-        noise.inputs["Roughness"].default_value = 0.6
+        noise.inputs["Detail"].default_value = 6.0
+        noise.inputs["Roughness"].default_value = 0.62
         nt.links.new(tex_coord.outputs["Object"], noise.inputs["Vector"])
 
         if rough_var > 0:
@@ -203,6 +234,22 @@ def make_pbr_material(
     return mat
 
 
+def make_text_3d(name, body, loc=(0, 0, 1.0), rot_deg=(90, 0, 0), scale=0.22, mat=None, extrude=0.015, align_x="CENTER"):
+    txt_data = bpy.data.curves.new(type="FONT", name=name)
+    txt_data.body = body
+    txt_data.align_x = align_x
+    txt_data.extrude = extrude
+    txt_data.bevel_depth = extrude * 0.22
+    txt_obj = bpy.data.objects.new(name, txt_data)
+    txt_obj.location = loc
+    txt_obj.rotation_euler = tuple(math.radians(a) for a in rot_deg)
+    txt_obj.scale = (scale, scale, scale)
+    if mat:
+        txt_obj.data.materials.append(mat)
+    bpy.context.scene.collection.objects.link(txt_obj)
+    return txt_obj
+
+
 def add_bevel_smooth(obj, width=0.008, segments=3):
     if obj.type == "MESH":
         for poly in obj.data.polygons:
@@ -228,7 +275,7 @@ def setup_camera_dof(scene, name="CAM_Main", loc=(0.0, -2.0, 1.3), target_loc=(0
     cam_data = bpy.data.cameras.new(name)
     cam_data.lens = lens
     cam_data.clip_start = 0.02
-    cam_data.clip_end = 150.0
+    cam_data.clip_end = 250.0
     cam_data.dof.use_dof = True
     cam_data.dof.focus_object = target
     cam_data.dof.aperture_fstop = fstop
@@ -246,14 +293,14 @@ def setup_camera_dof(scene, name="CAM_Main", loc=(0.0, -2.0, 1.3), target_loc=(0
     return cam_obj, target
 
 
-def add_studio_floor(scene, z=0.0):
-    bpy.ops.mesh.primitive_plane_add(size=24.0, location=(0.0, 0.0, z))
+def add_studio_floor(scene, z=0.0, color=(0.30, 0.58, 0.88, 1.0)):
+    bpy.ops.mesh.primitive_plane_add(size=36.0, location=(0.0, 0.0, z))
     floor = bpy.context.active_object
     floor.name = "StudioFloor"
     floor.data.materials.append(
         make_pbr_material(
             "MAT_StudioFloor",
-            base_color=(0.35, 0.62, 0.90, 1.0),
+            base_color=color,
             roughness=0.72,
             bump_strength=0.01,
             rough_var=0.05,

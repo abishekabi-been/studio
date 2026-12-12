@@ -23,9 +23,17 @@ const SMALL_WORDS = new Set([
   'but', 'for', 'with', 'by', 'it', 'is', 'like', 'as', 'so',
 ]);
 
+function resolveStyle(styleArg, episode) {
+  if (styleArg && styleArg !== 'auto') return styleArg;
+  if (/everest|mega/i.test(episode)) return 'mega-engineering-3d';
+  if (/ring|town|blocky/i.test(episode)) return 'blocky-3d-story';
+  return 'zackdfilms-3d';
+}
+
 function parseArgs(argv) {
   const opts = {
     episode: 'induction-magnet',
+    style: 'auto',
     shotsDir: 'tmp/shots',
     outMp4: '',
     outJson: '',
@@ -34,11 +42,13 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === '--episode' && argv[i + 1]) opts.episode = argv[++i];
+    else if (a === '--style' && argv[i + 1]) opts.style = argv[++i];
     else if (a === '--shots-dir' && argv[i + 1]) opts.shotsDir = argv[++i];
     else if (a === '--out-mp4' && argv[i + 1]) opts.outMp4 = argv[++i];
     else if (a === '--out-json' && argv[i + 1]) opts.outJson = argv[++i];
     else if (a === '--engine' && argv[i + 1]) opts.engine = argv[++i];
   }
+  opts.style = resolveStyle(opts.style, opts.episode);
   if (!opts.outMp4) opts.outMp4 = path.join('export', `${opts.episode}.mp4`);
   if (!opts.outJson) opts.outJson = path.join('export', `${opts.episode}.json`);
   return opts;
@@ -97,8 +107,9 @@ function groupWordsIntoCaptionBeats(words, maxw = 3, maxc = 18) {
   });
 }
 
-function buildAssSubtitles(words) {
-  const beats = groupWordsIntoCaptionBeats(words);
+function buildAssSubtitles(words, styleName) {
+  const isBlocky = styleName === 'blocky-3d-story';
+  const beats = groupWordsIntoCaptionBeats(words, isBlocky ? 1 : 3, isBlocky ? 12 : 18);
   const header = [
     '[Script Info]',
     'ScriptType: v4.00+',
@@ -109,15 +120,18 @@ function buildAssSubtitles(words) {
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    'Style: ZackCap,DejaVu Sans,72,&H00FFFFFF,&H00FFFFFF,&H55000000,&HD0000000,-1,0,0,0,100,100,-0.5,0,1,2.2,4.5,2,72,150,380,1',
+    isBlocky
+      ? 'Style: ZackCap,DejaVu Sans,84,&H00FFFFFF,&H00FFFFFF,&H00000000,&HD8000000,-1,0,0,0,100,100,-0.5,0,1,3.2,4.8,2,72,150,380,1'
+      : 'Style: ZackCap,DejaVu Sans,72,&H00FFFFFF,&H00FFFFFF,&H55000000,&HD0000000,-1,0,0,0,100,100,-0.5,0,1,2.2,4.5,2,72,150,380,1',
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
   ];
 
-  const events = beats.map(
-    (b) => `Dialogue: 0,${formatAssTime(b.start)},${formatAssTime(b.end)},ZackCap,,0,0,0,,${b.text}`
-  );
+  const events = beats.map((b, idx) => {
+    const text = isBlocky && idx % 2 === 1 ? `{\\c&H000AD6FF&}${b.text}` : b.text;
+    return `Dialogue: 0,${formatAssTime(b.start)},${formatAssTime(b.end)},ZackCap,,0,0,0,,${text}`;
+  });
   return [...header, ...events].join('\n');
 }
 
@@ -278,7 +292,7 @@ async function main() {
   ]);
 
   const assPath = path.join(rootDir, 'tmp', 'captions.ass');
-  await writeFile(assPath, buildAssSubtitles(words), 'utf8');
+  await writeFile(assPath, buildAssSubtitles(words, opts.style), 'utf8');
 
   const masterAudioPath = await buildMasterAudio({ voPath, timeline, audioDir });
   const outMp4 = path.resolve(rootDir, opts.outMp4);
@@ -336,6 +350,7 @@ async function main() {
   const metadata = {
     job_id: opts.episode,
     episode: opts.episode,
+    style: opts.style,
     engine: opts.engine,
     tts_engine: timeline.ttsEngine,
     whisper_model: timeline.whisperModel,

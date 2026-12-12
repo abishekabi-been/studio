@@ -243,7 +243,19 @@ def update_shots_js(
     duration: float,
     captions_js: str,
     sentence_timings: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
+) -> dict[str, Any]:
+    default_shots = [
+        {"shot": f"shot_{idx + 1:02d}", "start": 0.0 if idx == 0 else st["start"], "end": duration if idx == len(sentence_timings) - 1 else st["end"]}
+        for idx, st in enumerate(sentence_timings)
+    ]
+    default_sfx = [
+        {"time": st["start"], "type": ("thud" if i % 3 == 0 else ("pop" if i % 3 == 1 else "whoosh"))}
+        for i, st in enumerate(default_shots[1:])
+    ]
+
+    if not shots_js_path.exists():
+        return {"duration": duration, "shots": default_shots, "sfx": default_sfx}
+
     raw = shots_js_path.read_text(encoding="utf-8")
 
     # 1. Update DURATION
@@ -296,7 +308,7 @@ def update_shots_js(
     for m in re.finditer(r"\{\s*time:\s*([\d.]+)\s*,\s*type:\s*'([^']+)'\s*\}", raw):
         sfx_list.append({"time": float(m.group(1)), "type": m.group(2)})
 
-    return {"duration": duration, "shots": synced_shots, "sfx": sfx_list}
+    return {"duration": duration, "shots": synced_shots or default_shots, "sfx": sfx_list or default_sfx}
 
 
 def main() -> None:

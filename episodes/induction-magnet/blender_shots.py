@@ -241,6 +241,13 @@ def add_cooktop(z=0.76, cutaway=0.0):
         c = bpy.context.active_object
         c.data.materials.append(mat_coil)
 
+    # Glowing emerald eddy currents + green PCB control board under cooktop
+    mat_pcb = sc.make_pbr_material("MAT_PcbGreen", base_color=(0.06, 0.35, 0.16, 1.0), metallic=0.35, roughness=0.45, bump_strength=0.08)
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, -0.35, z + 0.092))
+    pcb = bpy.context.active_object
+    pcb.scale = (0.78, 0.22, 0.014)
+    pcb.data.materials.append(mat_pcb)
+
     bpy.ops.mesh.primitive_cube_add(size=1.0, location=(cutaway * 0.55, 0, z + 0.115))
     glass = bpy.context.active_object
     glass.scale = (0.90, 0.90, 0.022)
@@ -372,15 +379,22 @@ def shot_06(scene, n_frames, fps):
     sc.setup_three_point_lights(scene, (0, 0, 1.45))
     sc.add_studio_floor(scene, 0.0)
 
-    mat_skin = sc.make_pbr_material("MAT_Skin", base_color=(0.82, 0.56, 0.44, 1.0), roughness=0.48, subsurface=0.22)
-    mat_suit = sc.make_pbr_material("MAT_NavySuit", base_color=(0.12, 0.22, 0.42, 1.0), roughness=0.72, bump_strength=0.06)
-    mat_hat = sc.make_pbr_material("MAT_HardHat", base_color=(0.98, 0.78, 0.05, 1.0), roughness=0.24, coat_weight=0.6)
-    mat_bulb = sc.make_pbr_material("MAT_IdeaBulb", base_color=(1.0, 0.92, 0.5, 1.0), emission_color=(1.0, 0.82, 0.2, 1.0), emission_strength=4.5, roughness=0.12)
+    mat_skin = sc.make_pbr_material("MAT_Skin", base_color=(0.86, 0.62, 0.50, 1.0), roughness=0.48, subsurface=0.25)
+    mat_shirt = sc.make_pbr_material("MAT_WhiteShirt", base_color=(0.90, 0.92, 0.95, 1.0), roughness=0.68, bump_strength=0.05)
+    mat_hat = sc.make_pbr_material("MAT_HardHat", base_color=(0.98, 0.78, 0.04, 1.0), roughness=0.22, coat_weight=0.65)
+    mat_glass = sc.make_pbr_material("MAT_Goggles", base_color=(0.85, 0.95, 1.0, 1.0), roughness=0.05, transmission=0.82, alpha=0.65, coat_weight=0.9)
+    mat_bulb = sc.make_pbr_material("MAT_IdeaBulb", base_color=(1.0, 0.92, 0.5, 1.0), emission_color=(1.0, 0.82, 0.2, 1.0), emission_strength=4.8, roughness=0.12)
 
-    bpy.ops.mesh.primitive_cylinder_add(radius=0.17, depth=0.62, vertices=32, location=(0, 0, 1.08))
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.18, depth=0.62, vertices=32, location=(0, 0, 1.08))
     torso = bpy.context.active_object
     sc.add_bevel_smooth(torso, 0.04, 3)
-    torso.data.materials.append(mat_suit)
+    torso.data.materials.append(mat_shirt)
+
+    for sx in (-0.24, 0.24):
+        bpy.ops.mesh.primitive_cylinder_add(radius=0.055, depth=0.46, vertices=20, location=(sx, 0, 1.08))
+        arm = bpy.context.active_object
+        sc.add_bevel_smooth(arm, 0.015, 2)
+        arm.data.materials.append(mat_shirt)
 
     bpy.ops.mesh.primitive_uv_sphere_add(radius=0.125, segments=32, ring_count=20, location=(0, 0, 1.56))
     head = bpy.context.active_object
@@ -389,9 +403,15 @@ def shot_06(scene, n_frames, fps):
         poly.use_smooth = True
     head.data.materials.append(mat_skin)
 
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.142, segments=32, ring_count=16, location=(0, 0, 1.62))
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, -0.125, 1.59))
+    goggles = bpy.context.active_object
+    goggles.scale = (0.19, 0.03, 0.055)
+    sc.add_bevel_smooth(goggles, 0.008, 2)
+    goggles.data.materials.append(mat_glass)
+
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.142, segments=32, ring_count=16, location=(0, 0, 1.63))
     hat = bpy.context.active_object
-    hat.scale = (1.0, 1.12, 0.78)
+    hat.scale = (1.02, 1.16, 0.78)
     hat.data.materials.append(mat_hat)
 
     bpy.ops.mesh.primitive_uv_sphere_add(radius=0.095, segments=28, ring_count=18, location=(0, 0, 1.98))

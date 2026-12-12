@@ -12,9 +12,17 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+function resolveStyle(styleArg, episode) {
+  if (styleArg && styleArg !== 'auto') return styleArg;
+  if (/everest|mega/i.test(episode)) return 'mega-engineering-3d';
+  if (/ring|town|blocky/i.test(episode)) return 'blocky-3d-story';
+  return 'zackdfilms-3d';
+}
+
 function parseArgs(argv) {
   const opts = {
     episode: 'induction-magnet',
+    style: 'auto',
     critic: '',
     outJson: '',
     outMd: '',
@@ -22,23 +30,29 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === '--episode' && argv[i + 1]) opts.episode = argv[++i];
+    else if (a === '--style' && argv[i + 1]) opts.style = argv[++i];
     else if (a === '--critic' && argv[i + 1]) opts.critic = argv[++i];
     else if (a === '--out-json' && argv[i + 1]) opts.outJson = argv[++i];
     else if (a === '--out-md' && argv[i + 1]) opts.outMd = argv[++i];
   }
+  opts.style = resolveStyle(opts.style, opts.episode);
   if (!opts.critic) opts.critic = path.join('export', `${opts.episode}-critic.json`);
   if (!opts.outJson) opts.outJson = path.join('export', `${opts.episode}-escalation.json`);
   if (!opts.outMd) opts.outMd = path.join('export', `${opts.episode}-flow-prompts.md`);
   return opts;
 }
 
-function buildFlowPrompt({ shotId, narration, targetDuration, defects, suggestedFix }) {
+function buildFlowPrompt({ styleName, narration, targetDuration, defects, suggestedFix }) {
   const durRounded = Math.max(2, Math.min(8, Math.round(targetDuration)));
+  const styleDesc =
+    styleName === 'mega-engineering-3d'
+      ? 'Mega-engineering 3D cutaway animation (@AETHELFANTASYFILMS look), high-contrast alpine daylight or dark subterranean magma hall, displaced rock strata, industrial cranes/electromagnets.'
+      : styleName === 'blocky-3d-story'
+        ? 'Stylized blocky 3D adventure animation (@JEXARIOO look), beveled voxel/blocky characters with 2D cartoon expressions, vibrant low-poly rotating ring town & brass gears.'
+        : 'Stylized 3D scientific cutaway animation (@zackdfilms studio look), bright studio sky blue gradient (#59B8FF to #8ED6FF), softbox key lighting with cool rim light and grounded shadows.';
   return [
-    `Vertical 9:16 stylized 3D scientific cutaway animation (@zackdfilms studio look), ${durRounded}s continuous smooth camera push-in.`,
-    `Bright studio sky blue gradient backdrop (#59B8FF to #8ED6FF), clean softbox key lighting with subtle cool rim light and grounded table contact shadows.`,
+    `Vertical 9:16 ${styleDesc} ${durRounded}s continuous smooth camera push-in.`,
     `Scene depicts literally: "${narration}".`,
-    `Tactile PBR materials (brushed cast iron, warm oak wood grain, glossy ceramic glass, glowing cyan electromagnetic rings, crisp subsurface skin if character appears).`,
     defects?.length ? `Fix specifically compared to Tier 1 render: ${defects.join('; ')}.` : '',
     suggestedFix ? `Art direction note: ${suggestedFix}.` : '',
     `Keep upper-center framing clear of the lower-third 22% caption zone. Zero baked-in text, zero subtitles, zero watermarks, 30fps smooth cinematic 3D.`,
@@ -93,7 +107,7 @@ async function main() {
       : 3.5;
     const narration = sentences[idx] || '';
     const prompt = buildFlowPrompt({
-      shotId: f.shot_id,
+      styleName: opts.style,
       narration,
       targetDuration,
       defects: f.defects,
