@@ -12,7 +12,7 @@ on:
 jobs:
   render-3d-episode:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
 
     steps:
       - name: Checkout repository
@@ -70,13 +70,13 @@ jobs:
           node engines/zach-d-films/render.mjs stills auto "episodes/${EP}/stills" --episode "${EP}"
           ffmpeg -y -pattern_type glob -i "episodes/${EP}/stills/t_*.png" -vf "scale=360:640,tile=3x2" "episodes/${EP}/stills/contact-sheet.png"
 
-      - name: Stage B2 — Render 30fps Three.js 3D video, master -14 LUFS audio, and run QA probe
+      - name: Stage B2 — Render 3D video (24fps Three.js -> 30fps 1080x1920), master -14 LUFS audio, and run QA probe
         env:
           GL: swiftshader
           ANIM_BROWSER: bundled
         run: |
           EP="${{ github.event.inputs.episode }}"
-          node engines/zach-d-films/render.mjs video "episodes/${EP}/silent.mp4" 30 --episode "${EP}"
+          node engines/zach-d-films/render.mjs video "episodes/${EP}/silent.mp4" 24 --episode "${EP}"
           node scripts/master_3d_audio.mjs \
             --episode "${EP}" \
             --silent-video "episodes/${EP}/silent.mp4" \

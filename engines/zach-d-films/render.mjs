@@ -126,7 +126,8 @@ const glInfo = await page.evaluate(() => {
 });
 console.log('[render] WebGL renderer:', glInfo);
 
-const shot = () => page.screenshot({ clip: { x: 0, y: 0, width: 720, height: 1280 }, type: 'png' });
+const shotPng = () => page.screenshot({ clip: { x: 0, y: 0, width: 720, height: 1280 }, type: 'png' });
+const shotJpeg = () => page.screenshot({ clip: { x: 0, y: 0, width: 720, height: 1280 }, type: 'jpeg', quality: 92 });
 
 const [mode, a, b, c, d] = posArgs;
 if (mode === 'stills') {
@@ -139,16 +140,17 @@ if (mode === 'stills') {
     const t0 = Date.now();
     await page.evaluate((val) => window.renderAt(val), t);
     const stamp = t.toFixed(2).padStart(6, '0');
-    fs.writeFileSync(path.join(b, `t_${stamp}.png`), await shot());
+    fs.writeFileSync(path.join(b, `t_${stamp}.png`), await shotPng());
     console.log('still', t.toFixed(2), `${Date.now() - t0} ms`);
   }
 } else {
-  const fps = Number(b || 30);
+  const fps = Number(b || 24);
   const dur = await page.evaluate(() => window.DURATION);
   const from = Number(c || 0);
   const to = Math.min(Number(d || dur), dur);
   const n0 = Math.round(from * fps);
   const n1 = Math.floor(to * fps);
+  const totalFrames = Math.max(1, n1 - n0);
 
   fs.mkdirSync(path.dirname(path.resolve(a)), { recursive: true });
   const ff = spawn(
@@ -157,11 +159,11 @@ if (mode === 'stills') {
       '-y', '-v', 'error',
       '-f', 'image2pipe',
       '-framerate', String(fps),
-      '-c:v', 'png',
+      '-c:v', 'mjpeg',
       '-i', '-',
       '-c:v', 'libx264',
-      '-preset', 'medium',
-      '-crf', '17',
+      '-preset', 'veryfast',
+      '-crf', '16',
       '-pix_fmt', 'yuv420p',
       a,
     ],
@@ -171,10 +173,13 @@ if (mode === 'stills') {
   const T0 = Date.now();
   for (let n = n0; n < n1; n += 1) {
     await page.evaluate((val) => window.renderAt(val), n / fps);
-    const buf = await shot();
+    const buf = await shotJpeg();
     if (!ff.stdin.write(buf)) await new Promise((r) => ff.stdin.once('drain', r));
-    if (n % 30 === 0) {
-      console.log(`frame ${n}/${n1} (${((Date.now() - T0) / (n - n0 + 1)).toFixed(0)} ms/frame)`);
+    const done = n - n0 + 1;
+    if (done % 100 === 0 || n === n1 - 1) {
+      const elapsedSec = ((Date.now() - T0) / 1000).toFixed(1);
+      const msPerFrame = ((Date.now() - T0) / done).toFixed(0);
+      console.log(`[Stage B2] Rendered ${done}/${totalFrames} frames (${elapsedSec}s elapsed, ${msPerFrame} ms/frame)`);
     }
   }
   ff.stdin.end();

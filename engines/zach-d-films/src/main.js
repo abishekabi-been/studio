@@ -24,7 +24,7 @@ renderer.setSize(W, H);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = isSwiftShader ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 document.getElementById('stage').prepend(renderer.domElement);
 
 // ---------- shared environment (reflections for the metal) ----------
@@ -122,7 +122,7 @@ export function makeStage({ shadowSize = 3, sunDir = [-3, 6, 4], sun = 2.3, back
   const hemi = new THREE.HemisphereLight(backdrop === 'space' ? 0x9ec5ff : 0xdaf0ff, backdrop === 'space' ? 0x162238 : 0x7f93ad, backdrop === 'space' ? 0.55 : 0.85); scene.add(hemi);
   const key = new THREE.DirectionalLight(0xfff3e6, sun);
   key.position.set(...sunDir); key.castShadow = true;
-  const shadowDim = isSwiftShader ? 1024 : 1536;
+  const shadowDim = isSwiftShader ? 768 : 1536;
   key.shadow.mapSize.set(shadowDim, shadowDim);
   const c = key.shadow.camera; c.left = c.bottom = -shadowSize; c.right = c.top = shadowSize; c.near = 0.5; c.far = 30;
   key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02; key.shadow.radius = 4;
@@ -132,32 +132,40 @@ export function makeStage({ shadowSize = 3, sunDir = [-3, 6, 4], sun = 2.3, back
   return scene;
 }
 
-// ---------- post ----------
-const rt = new THREE.WebGLRenderTarget(W, H, {
-  samples: isSwiftShader ? 0 : (renderer.capabilities.isWebGL2 ? 2 : 0),
-  type: THREE.HalfFloatType,
-});
-const composer = new EffectComposer(renderer, rt);
-const dummyScene = new THREE.Scene(), dummyCam = new THREE.PerspectiveCamera();
-const renderPass = new RenderPass(dummyScene, dummyCam);
-const bokeh = new BokehPass(dummyScene, dummyCam, { focus: 2, aperture: 0.002, maxblur: 0.01 });
-const bloom = new UnrealBloomPass(new THREE.Vector2(W, H), 0.25, 0.4, 1.6);
-const grade = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uVig: { value: 0.28 } },
-  vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uVig; varying vec2 vUv;
-    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)) + uTime*7.13) * 43758.5453); }
-    void main(){ vec4 c = texture2D(tDiffuse, vUv);
-      vec2 q = vUv - 0.5; q.x *= 0.5625;
-      c.rgb *= 1.0 - uVig * smoothstep(0.18, 0.62, length(q));
-      c.rgb += (h(vUv*1280.0) - 0.5) * 0.018;
-      gl_FragColor = c; }`,
-});
-composer.addPass(renderPass);
-composer.addPass(bokeh);
-composer.addPass(bloom);
-composer.addPass(new OutputPass());
-composer.addPass(grade);
+// ---------- post (skip expensive multi-pass EffectComposer on CPU SwiftShader) ----------
+let composer = null;
+let renderPass = null;
+let bokeh = null;
+let bloom = null;
+let grade = null;
+
+if (!isSwiftShader) {
+  const rt = new THREE.WebGLRenderTarget(W, H, {
+    samples: renderer.capabilities.isWebGL2 ? 2 : 0,
+    type: THREE.HalfFloatType,
+  });
+  composer = new EffectComposer(renderer, rt);
+  const dummyScene = new THREE.Scene(), dummyCam = new THREE.PerspectiveCamera();
+  renderPass = new RenderPass(dummyScene, dummyCam);
+  bokeh = new BokehPass(dummyScene, dummyCam, { focus: 2, aperture: 0.002, maxblur: 0.01 });
+  bloom = new UnrealBloomPass(new THREE.Vector2(W, H), 0.25, 0.4, 1.6);
+  grade = new ShaderPass({
+    uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uVig: { value: 0.28 } },
+    vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uVig; varying vec2 vUv;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)) + uTime*7.13) * 43758.5453); }
+      void main(){ vec4 c = texture2D(tDiffuse, vUv);
+        vec2 q = vUv - 0.5; q.x *= 0.5625;
+        c.rgb *= 1.0 - uVig * smoothstep(0.18, 0.62, length(q));
+        c.rgb += (h(vUv*1280.0) - 0.5) * 0.018;
+        gl_FragColor = c; }`,
+  });
+  composer.addPass(renderPass);
+  composer.addPass(bokeh);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+  composer.addPass(grade);
+}
 
 // ---------- timeline ----------
 const capEl = document.getElementById('cap');
@@ -180,18 +188,22 @@ window.renderAt = (t) => {
   const cam = shot.camera;
   cam.aspect = W / H; cam.updateProjectionMatrix();
   shot.scene.userData.sky.position.copy(cam.position);
-  renderPass.scene = bokeh.scene = shot.scene;
-  renderPass.camera = bokeh.camera = cam;
-  const dof = r.dof || { focus: 3, aperture: 0, maxblur: 0 };
-  bokeh.enabled = dof.aperture > 0;
-  bokeh.uniforms.focus.value = dof.focus;
-  bokeh.uniforms.aperture.value = dof.aperture;
-  bokeh.uniforms.maxblur.value = dof.maxblur ?? 0.012;
-  bokeh.uniforms.nearClip.value = cam.near; bokeh.uniforms.farClip.value = cam.far;
-  bloom.strength = (r.bloom ?? 0.35) * 0.6;
   renderer.toneMappingExposure = r.exposure ?? 1.0;
-  grade.uniforms.uTime.value = t;
-  composer.render();
+  if (composer) {
+    renderPass.scene = bokeh.scene = shot.scene;
+    renderPass.camera = bokeh.camera = cam;
+    const dof = r.dof || { focus: 3, aperture: 0, maxblur: 0 };
+    bokeh.enabled = dof.aperture > 0;
+    bokeh.uniforms.focus.value = dof.focus;
+    bokeh.uniforms.aperture.value = dof.aperture;
+    bokeh.uniforms.maxblur.value = dof.maxblur ?? 0.012;
+    bokeh.uniforms.nearClip.value = cam.near; bokeh.uniforms.farClip.value = cam.far;
+    bloom.strength = (r.bloom ?? 0.35) * 0.6;
+    grade.uniforms.uTime.value = t;
+    composer.render();
+  } else {
+    renderer.render(shot.scene, cam);
+  }
   // captions + fades
   const c = CAPTIONS.filter(c => t >= c[0]).pop();
   capEl.textContent = c && (c[2] == null || t < c[2]) ? c[1] : '';
