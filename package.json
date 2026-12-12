@@ -1,0 +1,17 @@
+{
+  "name": "autoshorts-studio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloud-only @zackdfilms-style YouTube Shorts render factory powered by Gemini, Cloudflare Workers AI, Kokoro, Faster-Whisper, HyperFrames, and FFmpeg.",
+  "scripts": {
+    "render:short": "node src/renderShort.mjs",
+    "qa:probe": "node scripts/qa_probe.mjs"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "hyperframes": "latest"
+  }
+}

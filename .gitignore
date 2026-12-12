@@ -1,0 +1,24 @@
+# Dependencies & local environments
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.cache/
+
+# Ephemeral render workspace & media outputs
+tmp/
+export/*.mp4
+export/*.wav
+export/*.mp3
+export/*.json
+!export/.gitkeep
+
+# Secrets & local env overrides
+.env
+.env.*
+!.env.example
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
