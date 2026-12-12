@@ -70,7 +70,15 @@ const port = server.address().port;
 
 const useSwiftshader = process.env.GL === 'swiftshader' || process.env.CI === 'true';
 const GL = useSwiftshader
-  ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+  ? [
+      '--use-gl=angle',
+      '--use-angle=swiftshader',
+      '--enable-unsafe-swiftshader',
+      '--enable-webgl',
+      '--no-sandbox',
+      '--disable-setuid-sandbox',
+      '--disable-dev-shm-usage',
+    ]
   : ['--enable-gpu'];
 const BR = process.env.ANIM_BROWSER || (process.platform === 'win32' ? 'chrome' : 'bundled');
 const launch = (br) =>
@@ -86,26 +94,48 @@ const browser = await launch(BR).catch((e) => {
 });
 
 const page = await browser.newPage({ viewport: { width: 720, height: 1280 }, deviceScaleFactor: 1 });
+const fatalErrors = [];
 page.on('console', (m) => {
   if (m.type() === 'error' || m.type() === 'warning') console.log('[page]', m.text());
 });
 page.on('pageerror', (e) => {
+  fatalErrors.push(e.message);
   console.error('[pageerror]', e.message);
+});
+page.on('requestfailed', (req) => {
+  const msg = `${req.url()} -> ${req.failure()?.errorText || 'failed'}`;
+  fatalErrors.push(msg);
+  console.error('[requestfailed]', msg);
 });
 
 const url = `http://127.0.0.1:${port}/engines/zach-d-films/index.html?render=1${
   episode ? `&episode=${encodeURIComponent(episode)}` : ''
 }`;
-await page.goto(url);
-await page.waitForFunction(() => window.renderAt && window.ready);
+await page.goto(url, { waitUntil: 'domcontentloaded' });
+await page.waitForFunction(() => Boolean(window.renderAt && window.ready), { timeout: 20000 }).catch((err) => {
+  const detail = fatalErrors.length ? ` | Page errors: ${fatalErrors.join(' ; ')}` : '';
+  throw new Error(`${err.message}${detail}`);
+});
 await page.evaluate(() => window.ready);
+const glInfo = await page.evaluate(() => {
+  const c = document.querySelector('canvas');
+  const gl = c && (c.getContext('webgl2') || c.getContext('webgl'));
+  if (!gl) return 'no-webgl-context';
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  return dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+});
+console.log('[render] WebGL renderer:', glInfo);
 
 const shot = () => page.screenshot({ clip: { x: 0, y: 0, width: 720, height: 1280 }, type: 'png' });
 
 const [mode, a, b, c, d] = posArgs;
 if (mode === 'stills') {
   fs.mkdirSync(b, { recursive: true });
-  for (const t of a.split(',').map(Number)) {
+  const dur = await page.evaluate(() => window.DURATION);
+  const times = a === 'auto'
+    ? [0.05, 0.2, 0.36, 0.54, 0.74, 0.92].map((f) => Number((dur * f).toFixed(2)))
+    : a.split(',').map(Number);
+  for (const t of times) {
     const t0 = Date.now();
     await page.evaluate((val) => window.renderAt(val), t);
     const stamp = t.toFixed(2).padStart(6, '0');

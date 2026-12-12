@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { materials } from '../../../engines/zach-d-films/src/materials.js';
-import { glowSprite, rng } from '../../../engines/zach-d-films/src/props.js';
+import { glowSprite } from '../../../engines/zach-d-films/src/props.js';
+import { rng } from '../../../engines/zach-d-films/src/textures.js';
 
 function shadowAll(obj) {
   obj.traverse((c) => {

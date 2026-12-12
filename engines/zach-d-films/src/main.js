@@ -15,6 +15,10 @@ const { SHOTS, CAPTIONS, DURATION, FADES } = await import(shotsModulePath);
 
 const W = 720, H = 1280;
 const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+const glCtx = renderer.getContext();
+const glDbg = glCtx.getExtension('WEBGL_debug_renderer_info');
+const glRendererName = glDbg ? String(glCtx.getParameter(glDbg.UNMASKED_RENDERER_WEBGL) || '') : String(glCtx.getParameter(glCtx.RENDERER) || '');
+const isSwiftShader = /swiftshader/i.test(glRendererName);
 renderer.setPixelRatio(1);
 renderer.setSize(W, H);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -118,7 +122,8 @@ export function makeStage({ shadowSize = 3, sunDir = [-3, 6, 4], sun = 2.3, back
   const hemi = new THREE.HemisphereLight(backdrop === 'space' ? 0x9ec5ff : 0xdaf0ff, backdrop === 'space' ? 0x162238 : 0x7f93ad, backdrop === 'space' ? 0.55 : 0.85); scene.add(hemi);
   const key = new THREE.DirectionalLight(0xfff3e6, sun);
   key.position.set(...sunDir); key.castShadow = true;
-  key.shadow.mapSize.set(1536, 1536);
+  const shadowDim = isSwiftShader ? 1024 : 1536;
+  key.shadow.mapSize.set(shadowDim, shadowDim);
   const c = key.shadow.camera; c.left = c.bottom = -shadowSize; c.right = c.top = shadowSize; c.near = 0.5; c.far = 30;
   key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02; key.shadow.radius = 4;
   scene.add(key, key.target);
@@ -129,7 +134,7 @@ export function makeStage({ shadowSize = 3, sunDir = [-3, 6, 4], sun = 2.3, back
 
 // ---------- post ----------
 const rt = new THREE.WebGLRenderTarget(W, H, {
-  samples: renderer.capabilities.isWebGL2 ? 2 : 0,
+  samples: isSwiftShader ? 0 : (renderer.capabilities.isWebGL2 ? 2 : 0),
   type: THREE.HalfFloatType,
 });
 const composer = new EffectComposer(renderer, rt);

@@ -67,7 +67,7 @@ jobs:
         run: |
           EP="${{ github.event.inputs.episode }}"
           mkdir -p "episodes/${EP}/stills"
-          node engines/zach-d-films/render.mjs stills 1.5,5.0,11.5,18.5,25.5,32.5 "episodes/${EP}/stills" --episode "${EP}"
+          node engines/zach-d-films/render.mjs stills auto "episodes/${EP}/stills" --episode "${EP}"
           ffmpeg -y -pattern_type glob -i "episodes/${EP}/stills/t_*.png" -vf "scale=360:640,tile=3x2" "episodes/${EP}/stills/contact-sheet.png"
 
       - name: Stage B2 — Render 30fps Three.js 3D video, master -14 LUFS audio, and run QA probe

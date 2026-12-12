@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { materials } from './materials.js';
 import { glowTexture, rng } from './textures.js';
+export { rng };
 
 const shadow = o => { o.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } }); return o; };
 const box = (w, h, d, mat, p = [0, 0, 0], r = [0, 0, 0]) => {
