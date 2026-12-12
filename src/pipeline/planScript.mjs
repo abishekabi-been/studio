@@ -130,7 +130,7 @@ function buildPlannerPrompts({ topic, styleSheet, mode, customClips }) {
     '  "scenes": [',
     '    {',
     '      "id": 1,',
-    '      "narration": "7-12 words spoken briskly (~2.5-3.5s)",',
+    '      "narration": "8-12 punchy spoken words per scene (~3.0-4.2s each)",',
     '      "visualPrompt": "concrete 3D cutaway scene description without text overlays",',
     '      "visualMode": "flux-3d | hyperframes-motion | custom-clip",',
     '      "cameraMove": "zoom-in | zoom-out | pan-left | pan-right | impact-shake",',
@@ -142,7 +142,7 @@ function buildPlannerPrompts({ topic, styleSheet, mode, customClips }) {
     'Hard constraints:',
     '- Produce between 10 and 12 scenes (target 11 scenes).',
     '- Scene 1 MUST start mid-action immediately with zero greetings ("Hey guys", "Did you know", etc.).',
-    '- Total narration across all scenes should be 105-135 words (~35-46 seconds spoken at 1.08x speed) so final video stays strictly within 25s-52s.',
+    '- Each of the 10-12 scenes MUST contain 8-12 punchy spoken words (95-125 words total across all scenes, targeting ~35-48 seconds of narration at 1.08x speed — never sparse fragments).',
     `- ${modeGuidance}`,
   ].join('\n');
 
@@ -159,7 +159,7 @@ function buildPlannerPrompts({ topic, styleSheet, mode, customClips }) {
 }
 
 async function callGeminiPlanner({ systemPrompt, userPrompt, apiKey }) {
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
   const response = await fetch(endpoint, {
@@ -270,7 +270,7 @@ export async function planScript({ topic, style = 'zackdfilms-3d', mode = 'flux-
   if (geminiKey) {
     try {
       rawPlan = await callGeminiPlanner({ systemPrompt, userPrompt, apiKey: geminiKey });
-      plannerUsed = `gemini:${process.env.GEMINI_MODEL || 'gemini-2.5-flash'}`;
+      plannerUsed = `gemini:${process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite'}`;
     } catch (err) {
       console.warn(`[Stage 1] Gemini planner unavailable (${err.message}); falling back to Cloudflare Workers AI.`);
     }

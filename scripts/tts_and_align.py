@@ -55,7 +55,7 @@ def read_wav_mono_float(wav_path: Path) -> np.ndarray:
 def synthesize_kokoro(scenes: list[dict[str, Any]], work_dir: Path) -> tuple[list[np.ndarray], str]:
     from kokoro import KPipeline
 
-    pipeline = KPipeline(lang_code="a")
+    pipeline = KPipeline(lang_code="a", repo_id="hexgrad/Kokoro-82M")
     chunks_by_scene: list[np.ndarray] = []
 
     for scene in scenes:
@@ -222,12 +222,39 @@ def fallback_proportional_words(timed_scenes: list[dict[str, Any]]) -> list[dict
     return words
 
 
+def prepare_whisper_16k_audio(audio_path: Path) -> np.ndarray:
+    wav_16k = audio_path.with_name(f"{audio_path.stem}_16k.wav")
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(audio_path),
+            "-ar",
+            "16000",
+            "-ac",
+            "1",
+            "-c:a",
+            "pcm_s16le",
+            str(wav_16k),
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    audio_np, _ = sf.read(str(wav_16k), dtype="float32")
+    if audio_np.ndim > 1:
+        audio_np = np.mean(audio_np, axis=1)
+    return np.ascontiguousarray(audio_np, dtype=np.float32)
+
+
 def extract_word_timestamps(
     audio_path: Path,
     timed_scenes: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], str]:
     from faster_whisper import WhisperModel
 
+    audio_np = prepare_whisper_16k_audio(audio_path)
     preferred = os.environ.get("WHISPER_MODEL", "base")
     candidates = [preferred] + [m for m in ("base", "tiny") if m != preferred]
     last_err: Exception | None = None
@@ -236,7 +263,7 @@ def extract_word_timestamps(
         try:
             model = WhisperModel(model_name, device="cpu", compute_type="int8")
             segments, _ = model.transcribe(
-                str(audio_path),
+                audio_np,
                 language="en",
                 word_timestamps=True,
                 vad_filter=False,

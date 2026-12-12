@@ -104,8 +104,17 @@ export async function generateVisuals({ storyboard, jobId, rootDir = process.cwd
   let clipCursor = 0;
 
   const enrichedScenes = [];
+  const totalScenes = storyboard.scenes.length;
+  const counts = {
+    klein: 0,
+    schnell: 0,
+    motion: 0,
+    custom: 0,
+  };
 
-  for (const scene of storyboard.scenes) {
+  for (let i = 0; i < totalScenes; i += 1) {
+    const scene = storyboard.scenes[i];
+    const progressTag = `Scene ${String(i + 1).padStart(2, '0')}/${String(totalScenes).padStart(2, '0')}`;
     const fullPrompt = `${scene.visualPrompt}, ${storyboard.visualStyleSuffix}`;
 
     if (scene.visualMode === 'custom-clip' && customClips.length > 0) {
@@ -113,6 +122,8 @@ export async function generateVisuals({ storyboard, jobId, rootDir = process.cwd
       clipCursor += 1;
       const destClip = path.join(framesDir, `${scene.id}.mp4`);
       await copyFile(srcClip, destClip);
+      counts.custom += 1;
+      console.log(`[Stage 2] ${progressTag} mapped custom-clip (${path.basename(srcClip)})`);
       enrichedScenes.push({
         ...scene,
         resolvedMode: 'custom-clip',
@@ -123,6 +134,8 @@ export async function generateVisuals({ storyboard, jobId, rootDir = process.cwd
     }
 
     if (scene.visualMode === 'hyperframes-motion') {
+      counts.motion += 1;
+      console.log(`[Stage 2] ${progressTag} prepared as hyperframes-motion card`);
       enrichedScenes.push({
         ...scene,
         resolvedMode: 'hyperframes-motion',
@@ -134,7 +147,8 @@ export async function generateVisuals({ storyboard, jobId, rootDir = process.cwd
 
     // Default: flux-3d via Cloudflare Workers AI (flux-2-klein-4b -> flux-1-schnell -> motion fallback)
     if (!cfAccountId || !cfToken) {
-      console.warn(`[Stage 2] CF credentials missing for ${scene.id}; falling back to hyperframes-motion card.`);
+      counts.motion += 1;
+      console.warn(`[Stage 2] ${progressTag} fell back to hyperframes-motion (CF credentials missing)`);
       enrichedScenes.push({
         ...scene,
         resolvedMode: 'hyperframes-motion',
@@ -147,6 +161,7 @@ export async function generateVisuals({ storyboard, jobId, rootDir = process.cwd
     const outPath = path.join(framesDir, `${scene.id}.png`);
     let imageBuffer = null;
     let generatorUsed = FLUX_KLEIN_MODEL;
+    let fallbackReason = '';
 
     try {
       imageBuffer = await generateFluxKlein({
@@ -155,8 +170,10 @@ export async function generateVisuals({ storyboard, jobId, rootDir = process.cwd
         accountId: cfAccountId,
         token: cfToken,
       });
+      counts.klein += 1;
+      console.log(`[Stage 2] ${progressTag} generated via flux-2-klein-4b (${Math.round(imageBuffer.length / 1024)} KB)`);
     } catch (kleinErr) {
-      console.warn(`[Stage 2] ${scene.id} flux-2-klein-4b failed (${kleinErr.message}); retrying with flux-1-schnell.`);
+      console.warn(`[Stage 2] ${progressTag} flux-2-klein-4b failed (${kleinErr.message}); retrying with flux-1-schnell.`);
       try {
         imageBuffer = await generateFluxSchnell({
           prompt: fullPrompt,
@@ -165,10 +182,10 @@ export async function generateVisuals({ storyboard, jobId, rootDir = process.cwd
           token: cfToken,
         });
         generatorUsed = FLUX_SCHNELL_MODEL;
+        counts.schnell += 1;
+        console.log(`[Stage 2] ${progressTag} generated via flux-1-schnell (${Math.round(imageBuffer.length / 1024)} KB)`);
       } catch (schnellErr) {
-        console.warn(
-          `[Stage 2] ${scene.id} flux-1-schnell failed (${schnellErr.message}); falling back cleanly to hyperframes-motion card.`
-        );
+        fallbackReason = schnellErr.message;
       }
     }
 
@@ -181,6 +198,8 @@ export async function generateVisuals({ storyboard, jobId, rootDir = process.cwd
         generatorUsed,
       });
     } else {
+      counts.motion += 1;
+      console.warn(`[Stage 2] ${progressTag} fell back to hyperframes-motion (${fallbackReason || 'image generation error'})`);
       enrichedScenes.push({
         ...scene,
         resolvedMode: 'hyperframes-motion',
@@ -189,6 +208,11 @@ export async function generateVisuals({ storyboard, jobId, rootDir = process.cwd
       });
     }
   }
+
+  console.log(
+    `[Stage 2] Summary: flux-2-klein-4b: ${counts.klein}, flux-1-schnell: ${counts.schnell}, motion-fallback: ${counts.motion}` +
+      (counts.custom > 0 ? `, custom-clip: ${counts.custom}` : '')
+  );
 
   return {
     ...storyboard,

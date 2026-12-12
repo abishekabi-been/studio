@@ -166,8 +166,8 @@ function buildHtmlDocument({ storyboard, timedScenes, words, totalDuration }) {
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
-      width: 1080px;
-      height: 1920px;
+      width: 100%;
+      height: 100%;
       overflow: hidden;
       background: ${palette.bg};
       font-family: "Arial Black", "Impact", "Montserrat", system-ui, -apple-system, sans-serif;
@@ -176,8 +176,8 @@ function buildHtmlDocument({ storyboard, timedScenes, words, totalDuration }) {
 
     #stage {
       position: relative;
-      width: 1080px;
-      height: 1920px;
+      width: 100%;
+      height: 100%;
       overflow: hidden;
       background: ${palette.bg};
       perspective: 1400px;
@@ -186,8 +186,8 @@ function buildHtmlDocument({ storyboard, timedScenes, words, totalDuration }) {
     .scene-clip {
       position: absolute;
       inset: 0;
-      width: 1080px;
-      height: 1920px;
+      width: 100%;
+      height: 100%;
       overflow: hidden;
       opacity: 0;
       will-change: transform, opacity;

@@ -36,15 +36,41 @@ function parseArgs(argv) {
   return args;
 }
 
-function runCommand(cmd, args, cwd) {
+function runCommand(cmd, args, cwd, extraEnv = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
+    const child = spawn(cmd, args, {
+      cwd,
+      stdio: 'inherit',
+      shell: process.platform === 'win32',
+      env: { ...process.env, ...extraEnv },
+    });
     child.on('error', reject);
     child.on('close', (code) => {
       if (code === 0) resolve();
       else reject(new Error(`${cmd} ${args.join(' ')} exited with code ${code}`));
     });
   });
+}
+
+async function runHyperframesCheck(compIndexPath, cwd) {
+  try {
+    const { stdout, stderr } = await execFileAsync(
+      process.platform === 'win32' ? 'npx.cmd' : 'npx',
+      ['--no-install', 'hyperframes', 'check', compIndexPath],
+      {
+        cwd,
+        env: { ...process.env, HYPERFRAMES_TELEMETRY: '0' },
+        maxBuffer: 5 * 1024 * 1024,
+      }
+    );
+    const combined = `${stdout || ''}\n${stderr || ''}`.trim();
+    if (combined) {
+      console.log(`[Stage 4] hyperframes check output:\n${combined}`);
+    }
+  } catch (err) {
+    const output = `${err.stdout || ''}\n${err.stderr || ''}`.trim();
+    console.warn(`[Stage 4] hyperframes check warning (${err.message})${output ? `:\n${output}` : ''}`);
+  }
 }
 
 async function runPythonStage3({ rootDir, storyboardPath, voiceoverPath, captionsPath }) {
@@ -128,6 +154,9 @@ async function main() {
   });
 
   const silentVideoPath = path.join(tmpDir, 'video_silent.mp4');
+  console.log('[Stage 4] Running HyperFrames pre-render check...');
+  await runHyperframesCheck(comp.indexPath, rootDir);
+
   console.log('[Stage 4] Rendering HyperFrames composition via headless Chromium...');
   await runCommand(
     'npx',
@@ -136,16 +165,14 @@ async function main() {
       'hyperframes',
       'render',
       comp.indexPath,
-      '-o',
+      '--output',
       silentVideoPath,
       '--fps',
       '30',
-      '--width',
-      '1080',
-      '--height',
-      '1920',
+      '--quiet',
     ],
-    rootDir
+    rootDir,
+    { HYPERFRAMES_TELEMETRY: '0' }
   );
 
   const finalMp4Path = path.join(exportDir, `${opts.jobId}.mp4`);
