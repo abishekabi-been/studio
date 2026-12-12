@@ -30,8 +30,8 @@ def configure_cycles_agx(
     scene,
     res_x=540,
     res_y=960,
-    fps=24,
-    samples=10,
+    fps=20,
+    samples=16,
     high_contrast=False,
 ):
     scene.render.engine = "CYCLES"
@@ -42,13 +42,20 @@ def configure_cycles_agx(
     scene.cycles.use_denoising = True
     try:
         scene.cycles.denoiser = "OPENIMAGEDENOISE"
+        scene.cycles.denoising_input_passes = "RGB_ALBEDO_NORMAL"
     except Exception:
         pass
-    scene.cycles.max_bounces = 4
-    scene.cycles.diffuse_bounces = 2
-    scene.cycles.glossy_bounces = 2
+    try:
+        scene.cycles.use_light_tree = True
+    except Exception:
+        pass
+    scene.render.use_persistent_data = True
+    scene.cycles.max_bounces = 3
+    scene.cycles.diffuse_bounces = 1
+    scene.cycles.glossy_bounces = 1
     scene.cycles.transmission_bounces = 2
-    scene.cycles.transparent_max_bounces = 4
+    scene.cycles.volume_bounces = 0
+    scene.cycles.transparent_max_bounces = 2
 
     scene.render.resolution_x = int(res_x)
     scene.render.resolution_y = int(res_y)
@@ -162,6 +169,33 @@ def setup_3act_lighting(scene, act="act1_daylight", target_loc=(0.0, 0.0, 1.0)):
     if act == "act3_climax":
         return setup_three_point_lights(scene, target_loc, key_energy=340.0, rim_energy=750.0, fill_energy=110.0)
     return setup_three_point_lights(scene, target_loc, key_energy=520.0, rim_energy=620.0, fill_energy=165.0)
+
+
+def setup_silo_lighting(scene, preset="silo_industrial", target_loc=(0.0, 0.0, 1.0)):
+    """4 Silo-style lighting presets: silo_industrial, wasteland_gray, airlock_bloom, valley_daylight."""
+    world = scene.world
+    world.use_nodes = True
+    nt = world.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputWorld")
+    bg = nt.nodes.new("ShaderNodeBackground")
+    nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
+
+    if preset == "wasteland_gray":
+        bg.inputs["Color"].default_value = (0.34, 0.35, 0.36, 1.0)
+        bg.inputs["Strength"].default_value = 0.9
+        return setup_three_point_lights(scene, target_loc, key_energy=280.0, rim_energy=360.0, fill_energy=140.0)
+    if preset == "airlock_bloom":
+        bg.inputs["Color"].default_value = (0.78, 0.88, 1.0, 1.0)
+        bg.inputs["Strength"].default_value = 1.65
+        return setup_three_point_lights(scene, target_loc, key_energy=650.0, rim_energy=820.0, fill_energy=240.0)
+    if preset == "valley_daylight":
+        setup_studio_world(scene, "studio-sky")
+        return setup_three_point_lights(scene, target_loc, key_energy=580.0, rim_energy=640.0, fill_energy=190.0)
+    # silo_industrial
+    bg.inputs["Color"].default_value = (0.04, 0.05, 0.07, 1.0)
+    bg.inputs["Strength"].default_value = 0.65
+    return setup_three_point_lights(scene, target_loc, key_energy=220.0, rim_energy=420.0, fill_energy=85.0)
 
 
 def make_pbr_material(

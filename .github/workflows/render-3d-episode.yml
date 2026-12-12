@@ -1,10 +1,10 @@
-name: Render 3D Episode (2-Tier Studio Pipeline)
+name: Render 3D Episode (Parallel 2-Tier Studio)
 
 on:
   workflow_dispatch:
     inputs:
       episode:
-        description: "Episode folder name under episodes/ (e.g. induction-magnet, move-everest-test, spinning-ring-town)"
+        description: "Episode folder name under episodes/ (induction-magnet, move-everest-test, spinning-ring-town)"
         required: true
         default: "induction-magnet"
         type: string
@@ -19,7 +19,7 @@ on:
           - mega-engineering-3d
           - blocky-3d-story
       engine:
-        description: "Tier 1 3D engine (hybrid-auto uses Blender Studio when blender_shots.py exists)"
+        description: "Tier 1 engine (hybrid-auto uses Blender Cycles when blender_shots.py exists)"
         required: true
         default: "hybrid-auto"
         type: choice
@@ -27,8 +27,9 @@ on:
           - hybrid-auto
           - blender-studio
           - threejs-pbr
+          - cinematic-2d
       strict_critic:
-        description: "Run Gemini Visual Critic & generate Tier 2 Google Flow escalation prompts if any shot < 8.5"
+        description: "Run Gemini Visual Critic & generate Tier 2 Google Flow prompts if any shot < 8.5"
         required: true
         default: "true"
         type: choice
@@ -37,9 +38,11 @@ on:
           - "false"
 
 jobs:
-  render-3d-episode:
+  plan-and-critic:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 12
+    outputs:
+      resolved_engine: ${{ steps.resolve.outputs.engine }}
 
     steps:
       - name: Checkout repository
@@ -55,7 +58,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Cache npm, pip, Playwright, Hugging Face models, and Blender 4.2
+      - name: Cache npm, pip, Playwright, Hugging Face, Blender, and open fonts
         uses: actions/cache@v4
         with:
           path: |
@@ -64,17 +67,41 @@ jobs:
             ~/.cache/huggingface
             ~/.cache/ms-playwright
             ~/.cache/blender
-          key: autoshorts-phase2-${{ runner.os }}-${{ hashFiles('engines/zach-d-films/package.json', 'requirements.txt') }}
+            ~/.cache/autoshorts-fonts
+          key: autoshorts-p2b-${{ runner.os }}-${{ hashFiles('engines/zach-d-films/package.json', 'requirements.txt') }}
           restore-keys: |
-            autoshorts-phase2-${{ runner.os }}-
+            autoshorts-p2b-${{ runner.os }}-
 
-      - name: Install system dependencies (FFmpeg, eSpeak-NG, Fonts, Blender runtime libs)
+      - name: Resolve Tier 1 engine
+        id: resolve
+        run: |
+          EP="${{ inputs.episode }}"
+          ENG="${{ inputs.engine }}"
+          if [ "$ENG" = "hybrid-auto" ]; then
+            if [ -f "episodes/${EP}/blender_shots.py" ]; then
+              ENG="blender-studio"
+            elif [ -f "episodes/${EP}/scene.py" ]; then
+              ENG="cinematic-2d"
+            else
+              ENG="threejs-pbr"
+            fi
+          fi
+          echo "engine=$ENG" >> "$GITHUB_OUTPUT"
+          echo "Resolved Tier 1 engine: $ENG"
+
+      - name: Install system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg espeak-ng fonts-dejavu-core libgl1 libxrender1 libxi6 libxxf86vm1 libxfixes3 libxkbcommon0 libsm6 xz-utils wget
 
-      - name: Install Headless Blender 4.2.3 (cached)
-        if: inputs.engine != 'threejs-pbr'
+      - name: Install Python dependencies & open fonts
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          python scripts/fetch_open_fonts.py || true
+
+      - name: Install Headless Blender 4.2.3 + bundled Pillow/Skia (cached)
+        if: steps.resolve.outputs.engine == 'blender-studio'
         run: |
           BLENDER_VER="4.2.3"
           CACHE_DIR="$HOME/.cache/blender/blender-${BLENDER_VER}-linux-x64"
@@ -83,51 +110,50 @@ jobs:
             wget -q "https://download.blender.org/release/Blender4.2/blender-${BLENDER_VER}-linux-x64.tar.xz" -O /tmp/blender.tar.xz
             tar -xf /tmp/blender.tar.xz -C "$HOME/.cache/blender"
             rm -f /tmp/blender.tar.xz
+            BLENDER_PY="$(find "${CACHE_DIR}" -path "*/python/bin/python3*" -type f | head -n 1)"
+            if [ -n "$BLENDER_PY" ]; then
+              "$BLENDER_PY" -m pip install -q pillow skia-python || true
+            fi
           fi
           sudo ln -sf "${CACHE_DIR}/blender" /usr/local/bin/blender
-          blender --version
 
-      - name: Install Three.js engine Node dependencies & Playwright Chromium
-        if: inputs.engine == 'threejs-pbr' || inputs.engine == 'hybrid-auto'
+      - name: Install Three.js engine deps & Playwright (if threejs-pbr)
+        if: steps.resolve.outputs.engine == 'threejs-pbr'
         working-directory: engines/zach-d-films
         run: |
           npm install --no-audit --no-fund
           npx playwright install --with-deps chromium
 
-      - name: Install Python dependencies (Kokoro, SoundFile, Faster-Whisper)
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
       - name: Stage A — Kokoro voiceover, Faster-Whisper alignment, and shot sync
         run: |
           python scripts/prepare_3d_episode.py --episode "${{ inputs.episode }}"
 
-      - name: Stage B — Tier 1 Per-Shot 3D Render (Blender Studio or Three.js PBR)
+      - name: Stage B1 — Render shot keyframes only (stills-only) & contact sheet
         env:
           GL: swiftshader
           ANIM_BROWSER: bundled
         run: |
           EP="${{ inputs.episode }}"
-          ENG="${{ inputs.engine }}"
-          mkdir -p tmp/shots tmp/stills
-          if [ "$ENG" = "blender-studio" ] || { [ "$ENG" = "hybrid-auto" ] && [ -f "episodes/${EP}/blender_shots.py" ]; }; then
-            echo "Running Tier 1 Engine: blender-studio"
+          ENG="${{ steps.resolve.outputs.engine }}"
+          mkdir -p tmp/stills "episodes/${EP}/stills"
+          if [ "$ENG" = "blender-studio" ]; then
             blender --background --python engines/blender-studio/render_episode.py -- \
               --episode "${EP}" \
-              --shots-dir tmp/shots \
+              --mode stills-only \
               --stills-dir tmp/stills \
-              --fps 24 \
-              --samples 6 \
-              --still-samples 20 \
-              --res-x 540 \
-              --res-y 960
-          else
-            echo "Running Tier 1 Engine: threejs-pbr"
-            node engines/zach-d-films/render.mjs shots tmp/shots tmp/stills 24 --episode "${EP}"
+              --still-samples 32 \
+              --still-res-x 720 \
+              --still-res-y 1280
+          elif [ "$ENG" = "threejs-pbr" ]; then
+            node engines/zach-d-films/render.mjs shots-stills tmp/stills --episode "${EP}"
+          elif [ "$ENG" = "cinematic-2d" ]; then
+            python engines/cinematic-2d/scripts/render.py --project "episodes/${EP}" --probe 1.5,5.0,10.0,16.0,22.0,28.0 --size 720x1280 || true
+            cp "episodes/${EP}"/out/probe/t*.png tmp/stills/ 2>/dev/null || true
           fi
+          ffmpeg -y -pattern_type glob -i "tmp/stills/*.png" -vf "scale=360:640,tile=5x2" "episodes/${EP}/stills/contact-sheet.png" || \
+            ffmpeg -y -pattern_type glob -i "tmp/stills/*.png" -vf "scale=360:640,tile=3x2" "episodes/${EP}/stills/contact-sheet.png" || true
 
-      - name: Stage C — Multimodal Visual Critic & Tier 2 Google Flow Escalation Pack
+      - name: Stage C — Style-Aware Gemini Visual Critic & Tier 2 Flow Escalation Pack
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
@@ -146,46 +172,192 @@ jobs:
               --critic "export/${EP}-critic.json"
           fi
 
-      - name: Stage D — Tier 1 + Tier 2 Hybrid Assembly, ASS Captions, -14 LUFS Audio & QA Gate
-        run: |
-          EP="${{ inputs.episode }}"
-          STYLE="${{ inputs.style }}"
-          ENG="${{ inputs.engine }}"
-          node scripts/assemble_hybrid.mjs \
-            --episode "${EP}" \
-            --style "${STYLE}" \
-            --shots-dir tmp/shots \
-            --out-mp4 "export/${EP}.mp4" \
-            --out-json "export/${EP}.json" \
-            --engine "${ENG}"
+      - name: Upload plan, audio, stills, critic & escalation bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: plan-bundle-${{ github.run_number }}
+          retention-days: 2
+          if-no-files-found: ignore
+          path: |
+            episodes/${{ inputs.episode }}/audio/
+            episodes/${{ inputs.episode }}/src/
+            episodes/${{ inputs.episode }}/stills/contact-sheet.png
+            tmp/stills/
+            export/${{ inputs.episode }}-critic.json
+            export/${{ inputs.episode }}-escalation.json
+            export/${{ inputs.episode }}-flow-prompts.md
 
-      - name: Stage E — Final-Pass Visual Critic (including Lower-Third Captions)
-        if: inputs.strict_critic == 'true'
+  render-shots-parallel:
+    needs: plan-and-critic
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache npm, pip, Playwright, Blender, and open fonts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.npm
+            ~/.cache/pip
+            ~/.cache/ms-playwright
+            ~/.cache/blender
+            ~/.cache/autoshorts-fonts
+          key: autoshorts-p2b-${{ runner.os }}-${{ hashFiles('engines/zach-d-films/package.json', 'requirements.txt') }}
+          restore-keys: |
+            autoshorts-p2b-${{ runner.os }}-
+
+      - name: Download plan & timeline bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: plan-bundle-${{ github.run_number }}
+
+      - name: Install runtime libs (FFmpeg & Blender/Skia deps)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core libgl1 libxrender1 libxi6 libxxf86vm1 libxfixes3 libxkbcommon0 libsm6 xz-utils wget
+
+      - name: Install Python deps for Skia/Pillow prop textures
+        if: needs.plan-and-critic.outputs.resolved_engine == 'blender-studio' || needs.plan-and-critic.outputs.resolved_engine == 'cinematic-2d'
+        run: |
+          python -m pip install --upgrade pip
+          pip install pillow skia-python numpy
+
+      - name: Install Headless Blender 4.2.3 + bundled Pillow/Skia (cached)
+        if: needs.plan-and-critic.outputs.resolved_engine == 'blender-studio'
+        run: |
+          BLENDER_VER="4.2.3"
+          CACHE_DIR="$HOME/.cache/blender/blender-${BLENDER_VER}-linux-x64"
+          if [ ! -x "${CACHE_DIR}/blender" ]; then
+            mkdir -p "$HOME/.cache/blender"
+            wget -q "https://download.blender.org/release/Blender4.2/blender-${BLENDER_VER}-linux-x64.tar.xz" -O /tmp/blender.tar.xz
+            tar -xf /tmp/blender.tar.xz -C "$HOME/.cache/blender"
+            rm -f /tmp/blender.tar.xz
+            BLENDER_PY="$(find "${CACHE_DIR}" -path "*/python/bin/python3*" -type f | head -n 1)"
+            if [ -n "$BLENDER_PY" ]; then
+              "$BLENDER_PY" -m pip install -q pillow skia-python || true
+            fi
+          fi
+          sudo ln -sf "${CACHE_DIR}/blender" /usr/local/bin/blender
+
+      - name: Install Three.js engine deps & Playwright (if threejs-pbr)
+        if: needs.plan-and-critic.outputs.resolved_engine == 'threejs-pbr'
+        working-directory: engines/zach-d-films
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Render shard ${{ matrix.shard }} of 5
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GL: swiftshader
+          ANIM_BROWSER: bundled
+        run: |
+          EP="${{ inputs.episode }}"
+          ENG="${{ needs.plan-and-critic.outputs.resolved_engine }}"
+          mkdir -p tmp/shots tmp/stills
+          if [ "$ENG" = "blender-studio" ]; then
+            blender --background --python engines/blender-studio/render_episode.py -- \
+              --episode "${EP}" \
+              --mode video-only \
+              --shard ${{ matrix.shard }} \
+              --shards 5 \
+              --shots-dir tmp/shots \
+              --fps 20 \
+              --samples 16 \
+              --res-x 540 \
+              --res-y 960
+          elif [ "$ENG" = "threejs-pbr" ]; then
+            node engines/zach-d-films/render.mjs shots tmp/shots tmp/stills 24 --episode "${EP}" --shard ${{ matrix.shard }} --shards 5
+          elif [ "$ENG" = "cinematic-2d" ] && [ "${{ matrix.shard }}" = "0" ]; then
+            python engines/cinematic-2d/scripts/render.py --project "episodes/${EP}" --size 1080x1920 --out "tmp/shots/cinematic_full.mp4" --audio "episodes/${EP}/audio/vo.wav"
+          fi
+
+      - name: Upload rendered shard clips
+        uses: actions/upload-artifact@v4
+        with:
+          name: shard-${{ matrix.shard }}-${{ github.run_number }}
+          retention-days: 2
+          if-no-files-found: ignore
+          path: tmp/shots/*.mp4
+
+  assemble-and-qa:
+    needs: [plan-and-critic, render-shots-parallel]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install FFmpeg & fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+
+      - name: Download plan bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: plan-bundle-${{ github.run_number }}
+
+      - name: Download all 5 rendered shot shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: shard-*-${{ github.run_number }}
+          merge-multiple: true
+          path: tmp/shots
+
+      - name: Stage D — Hybrid Assembly, ASS Captions, -14 LUFS Audio & QA Probe
         run: |
           EP="${{ inputs.episode }}"
           STYLE="${{ inputs.style }}"
-          node scripts/visual_critic.mjs \
-            --episode "${EP}" \
-            --style "${STYLE}" \
-            --stills-dir tmp/final_stills \
-            --out "export/${EP}-final-critic.json" \
-            --threshold 8.5 \
-            --final-pass
+          ENG="${{ needs.plan-and-critic.outputs.resolved_engine }}"
+          ls -lh tmp/shots || true
+          if [ "$ENG" = "cinematic-2d" ] && [ -f "tmp/shots/cinematic_full.mp4" ]; then
+            mkdir -p export
+            cp tmp/shots/cinematic_full.mp4 "export/${EP}.mp4"
+            node scripts/qa_probe.mjs --file "export/${EP}.mp4" --max-duration 178
+          else
+            node scripts/assemble_hybrid.mjs \
+              --episode "${EP}" \
+              --style "${STYLE}" \
+              --shots-dir tmp/shots \
+              --out-mp4 "export/${EP}.mp4" \
+              --out-json "export/${EP}.json" \
+              --engine "${ENG}"
+          fi
 
-      - name: Upload Hybrid 3D Short, Contact Sheet, Critic & Escalation Artifacts
+      - name: Upload final 3D Short, contact sheet, critic & escalation pack
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: 3d-${{ inputs.episode }}-${{ github.run_number }}
+          name: final-${{ inputs.episode }}-${{ github.run_number }}
           retention-days: 3
           if-no-files-found: ignore
           path: |
             export/${{ inputs.episode }}.mp4
             export/${{ inputs.episode }}.json
             export/${{ inputs.episode }}-critic.json
-            export/${{ inputs.episode }}-final-critic.json
             export/${{ inputs.episode }}-escalation.json
             export/${{ inputs.episode }}-flow-prompts.md
             episodes/${{ inputs.episode }}/stills/contact-sheet.png

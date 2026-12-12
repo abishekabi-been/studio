@@ -9,9 +9,15 @@ Modeled on the `@JEXARIOO` Rotating Ring Town reference benchmark:
 """
 
 import math
+import sys
 from pathlib import Path
 import bpy
 import studio_core as sc
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT / "scripts") not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+import skia_props  # noqa: E402
 
 
 def _link(obj):
@@ -56,13 +62,14 @@ def generate_expression_texture(expression="neutral", out_path=None):
         d.line([(152, 68), (196, 68)], fill=(70, 42, 26, 255), width=8)
 
     # Mouth
-    if expression == "surprised":
-        d.ellipse([106, 166, 150, 206], fill=(60, 18, 18, 255), outline=(25, 25, 25, 255), width=4)
-    elif expression == "worried":
+    if expression in ("surprised", "shocked_O"):
+        d.ellipse([106, 164, 150, 210], fill=(60, 18, 18, 255), outline=(25, 25, 25, 255), width=4)
+    elif expression in ("worried", "frown"):
         d.arc([94, 174, 162, 212], 190, 350, fill=(45, 20, 20, 255), width=7)
     elif expression == "determined":
         d.line([(98, 184), (158, 178)], fill=(45, 20, 20, 255), width=7)
     else:
+        # neutral / smile
         d.arc([96, 160, 160, 196], 10, 170, fill=(45, 20, 20, 255), width=7)
 
     img.save(str(out_path))
@@ -324,4 +331,235 @@ def build_blueprint_table(loc=(0, 0, 0)):
     seal = bpy.context.active_object
     seal.data.materials.append(mat_red)
     seal.parent = grp
+    return grp
+
+
+def _make_image_material(name, img_path, emission_strength=0.6):
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = bpy.data.images.load(img_path)
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    if "Emission Color" in bsdf.inputs:
+        nt.links.new(tex.outputs["Color"], bsdf.inputs["Emission Color"])
+        bsdf.inputs["Emission Strength"].default_value = emission_strength
+    return mat
+
+
+def make_roblox_character(
+    name="SiloChar",
+    outfit_color=(0.24, 0.30, 0.38, 1.0),
+    pants_color=(0.14, 0.16, 0.20, 1.0),
+    hair_style="spiky",
+    hair_color=(0.28, 0.16, 0.08, 1.0),
+    expression="neutral",
+    with_oxygen_pack=False,
+    loc=(0, 0, 0),
+):
+    """Smooth capped cylinder head + beveled blocky body/limbs + modular hair/hazmat + Skia OXYGEN pack."""
+    root = bpy.data.objects.new(f"{name}_Root", None)
+    root.location = loc
+    _link(root)
+
+    mat_skin = sc.make_pbr_material(f"MAT_{name}_Skin", base_color=(0.94, 0.77, 0.64, 1.0), roughness=0.44)
+    mat_outfit = sc.make_pbr_material(f"MAT_{name}_Outfit", base_color=outfit_color, roughness=0.52)
+    mat_pants = sc.make_pbr_material(f"MAT_{name}_Pants", base_color=pants_color, roughness=0.58)
+    mat_hair = sc.make_pbr_material(f"MAT_{name}_Hair", base_color=hair_color, roughness=0.62)
+    mat_face = _make_face_material(f"MAT_{name}_Face_{expression}", expression)
+
+    for sx in (-0.11, 0.11):
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(sx, 0, 0.32))
+        leg = bpy.context.active_object
+        leg.scale = (0.18, 0.18, 0.64)
+        sc.add_bevel_smooth(leg, 0.015, 2)
+        leg.data.materials.append(mat_pants)
+        leg.parent = root
+
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, 0.94))
+    torso = bpy.context.active_object
+    torso.scale = (0.42, 0.24, 0.58)
+    sc.add_bevel_smooth(torso, 0.02, 2)
+    torso.data.materials.append(mat_outfit)
+    torso.parent = root
+
+    arms = []
+    for sx in (-0.31, 0.31):
+        ap = bpy.data.objects.new(f"{name}_Arm_{'L' if sx < 0 else 'R'}", None)
+        ap.location = (sx, 0, 1.15)
+        _link(ap)
+        ap.parent = root
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, -0.22))
+        am = bpy.context.active_object
+        am.scale = (0.16, 0.18, 0.52)
+        sc.add_bevel_smooth(am, 0.015, 2)
+        am.data.materials.append(mat_outfit)
+        am.parent = ap
+        arms.append(ap)
+
+    # Smooth capped cylinder Roblox head
+    head_pivot = bpy.data.objects.new(f"{name}_Head", None)
+    head_pivot.location = (0, 0, 1.46)
+    _link(head_pivot)
+    head_pivot.parent = root
+
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.22, depth=0.40, vertices=32, location=(0, 0, 0))
+    head = bpy.context.active_object
+    sc.add_bevel_smooth(head, 0.035, 3)
+    head.data.materials.append(mat_skin)
+    head.parent = head_pivot
+
+    bpy.ops.mesh.primitive_plane_add(size=0.32, location=(0, -0.222, 0.0), rotation=(math.radians(90), 0, 0))
+    face = bpy.context.active_object
+    face.data.materials.append(mat_face)
+    face.parent = head_pivot
+
+    if hair_style == "hazmat":
+        mat_bubble = sc.make_pbr_material(f"MAT_{name}_Bubble", base_color=(0.86, 0.95, 1.0, 1.0), roughness=0.06, transmission=0.82, alpha=0.35, coat_weight=0.9)
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.30, segments=28, ring_count=18, location=(0, 0, 0.03))
+        bubble = bpy.context.active_object
+        bubble.data.materials.append(mat_bubble)
+        bubble.parent = head_pivot
+    elif hair_style == "cap":
+        mat_cap = sc.make_pbr_material(f"MAT_{name}_Cap", base_color=(0.14, 0.18, 0.25, 1.0), roughness=0.55)
+        bpy.ops.mesh.primitive_cylinder_add(radius=0.23, depth=0.11, vertices=28, location=(0, 0, 0.19))
+        cap = bpy.context.active_object
+        sc.add_bevel_smooth(cap, 0.015, 2)
+        cap.data.materials.append(mat_cap)
+        cap.parent = head_pivot
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, -0.22, 0.15))
+        visor = bpy.context.active_object
+        visor.scale = (0.34, 0.18, 0.03)
+        visor.data.materials.append(mat_cap)
+        visor.parent = head_pivot
+    else:
+        for dx, dz in ((-0.08, 0.23), (0.0, 0.26), (0.08, 0.23)):
+            bpy.ops.mesh.primitive_cone_add(radius1=0.08, depth=0.14, vertices=8, location=(dx, 0, dz))
+            sp = bpy.context.active_object
+            sp.data.materials.append(mat_hair)
+            sp.parent = head_pivot
+
+    if with_oxygen_pack:
+        mat_pack = sc.make_pbr_material(f"MAT_{name}_Oxy", base_color=(0.76, 0.78, 0.82, 1.0), metallic=0.82, roughness=0.3)
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0.20, 0.96))
+        pk = bpy.context.active_object
+        pk.scale = (0.34, 0.16, 0.42)
+        sc.add_bevel_smooth(pk, 0.02, 2)
+        pk.data.materials.append(mat_pack)
+        pk.parent = root
+
+        lbl_path = skia_props.render_oxygen_label("OXYGEN", "98%", Path(bpy.app.tempdir or "/tmp") / f"{name}_oxy.png")
+        bpy.ops.mesh.primitive_plane_add(size=0.26, location=(0, 0.285, 0.98), rotation=(math.radians(90), 0, math.radians(180)))
+        lbl = bpy.context.active_object
+        lbl.scale = (1.0, 0.5, 1.0)
+        lbl.data.materials.append(_make_image_material(f"MAT_{name}_OxyLbl", lbl_path, emission_strength=0.4))
+        lbl.parent = root
+
+    return {"root": root, "torso": torso, "head": head_pivot, "arms": arms}
+
+
+def build_silo_vault_door(loc=(0, 0, 0), open_fraction=0.0):
+    """Heavy circular steel vault door with rotating red wheel valve, blinking beacon, and NO EXIT plaque."""
+    mat_steel = sc.make_pbr_material("MAT_VaultSteel", base_color=(0.32, 0.35, 0.39, 1.0), metallic=0.9, roughness=0.38, bump_strength=0.1)
+    mat_valve = sc.make_pbr_material("MAT_VaultRed", base_color=(0.88, 0.12, 0.10, 1.0), metallic=0.5, roughness=0.32)
+    mat_beacon = sc.make_pbr_material("MAT_VaultBeacon", base_color=(1.0, 0.15, 0.1, 1.0), emission_color=(1.0, 0.1, 0.05, 1.0), emission_strength=5.5)
+
+    grp = bpy.data.objects.new("VaultDoor_Root", None)
+    grp.location = loc
+    _link(grp)
+
+    bpy.ops.mesh.primitive_cylinder_add(radius=1.15, depth=0.24, vertices=36, location=(open_fraction * 1.4, 0, 1.25), rotation=(math.radians(90), 0, 0))
+    door = bpy.context.active_object
+    sc.add_bevel_smooth(door, 0.02, 2)
+    door.data.materials.append(mat_steel)
+    door.parent = grp
+
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.28, minor_radius=0.04, major_segments=28, minor_segments=10, location=(open_fraction * 1.4, -0.15, 1.25), rotation=(math.radians(90), 0, 0))
+    wheel = bpy.context.active_object
+    wheel.data.materials.append(mat_valve)
+    wheel.parent = grp
+
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.09, location=(0, -0.12, 2.55))
+    beacon = bpy.context.active_object
+    beacon.data.materials.append(mat_beacon)
+    beacon.parent = grp
+
+    plaque_path = skia_props.render_plaque("NO EXIT", Path(bpy.app.tempdir or "/tmp") / "no_exit.png")
+    bpy.ops.mesh.primitive_plane_add(size=0.65, location=(0, -0.15, 2.18), rotation=(math.radians(90), 0, 0))
+    plaque = bpy.context.active_object
+    plaque.scale = (1.2, 0.6, 1.0)
+    plaque.data.materials.append(_make_image_material("MAT_NoExitPlaque", plaque_path, emission_strength=0.6))
+    plaque.parent = grp
+    return grp, door, wheel
+
+
+def build_control_room(loc=(0, 0, 0)):
+    """Dual-monitor control desk with Skia telemetry screens + DON'T ASK wall plaque."""
+    mat_desk = sc.make_pbr_material("MAT_CtrlDesk", base_color=(0.16, 0.18, 0.22, 1.0), metallic=0.6, roughness=0.4)
+    grp = bpy.data.objects.new("ControlRoom_Root", None)
+    grp.location = loc
+    _link(grp)
+
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, 0.72))
+    desk = bpy.context.active_object
+    desk.scale = (2.1, 0.85, 0.10)
+    sc.add_bevel_smooth(desk, 0.015, 2)
+    desk.data.materials.append(mat_desk)
+    desk.parent = grp
+
+    s1 = skia_props.render_monitor_screen("SILO LEVEL 01", ["AIRLOCK: SEALED", "O2 RESERVE: 98%", "EXTERIOR: TOXIC"], Path(bpy.app.tempdir or "/tmp") / "mon1.png")
+    s2 = skia_props.render_monitor_screen("OPTICS FEED", ["CAMERA A: OFFLINE", "MOTION: DETECTED", "OVERRIDE: LOCKED"], Path(bpy.app.tempdir or "/tmp") / "mon2.png", accent_hex="#ff3b30")
+    for sx, scr in ((-0.52, s1), (0.52, s2)):
+        bpy.ops.mesh.primitive_plane_add(size=0.82, location=(sx, 0.1, 1.18), rotation=(math.radians(78), 0, 0))
+        mon = bpy.context.active_object
+        mon.scale = (1.1, 0.72, 1.0)
+        mon.data.materials.append(_make_image_material(f"MAT_Mon_{sx}", scr, emission_strength=1.6))
+        mon.parent = grp
+
+    plaque_path = skia_props.render_plaque("DON'T ASK", Path(bpy.app.tempdir or "/tmp") / "dont_ask.png", bg_hex="#18181b", fg_hex="#ffffff", border_hex="#ffd60a")
+    bpy.ops.mesh.primitive_plane_add(size=0.75, location=(0, 0.55, 1.85), rotation=(math.radians(90), 0, 0))
+    pl = bpy.context.active_object
+    pl.scale = (1.2, 0.6, 1.0)
+    pl.data.materials.append(_make_image_material("MAT_DontAsk", plaque_path, emission_strength=0.4))
+    pl.parent = grp
+    return grp
+
+
+def build_valley_hills(loc=(0, 0, 0)):
+    """Sunlit wildflower valley hills with procedural grass and bright flower dots."""
+    mat_grass = sc.make_pbr_material("MAT_ValleyGrass", base_color=(0.18, 0.58, 0.18, 1.0), roughness=0.72, bump_strength=0.14)
+    bpy.ops.mesh.primitive_grid_add(x_subdivisions=24, y_subdivisions=24, size=18.0, location=loc)
+    hills = bpy.context.active_object
+    for v in hills.data.vertices:
+        v.co.z = 0.45 * math.sin(v.co.x * 0.45) * math.cos(v.co.y * 0.4) + 0.18 * math.sin(v.co.x * 1.1)
+    for p in hills.data.polygons:
+        p.use_smooth = True
+    hills.data.materials.append(mat_grass)
+    return hills
+
+
+def make_silo_cutaway_grid(cols=3, floors=5, loc=(0, 0, 0)):
+    """Multi-silo underground cross-section cutaway grid with illuminated living floors."""
+    mat_conc = sc.make_pbr_material("MAT_SiloConc", base_color=(0.24, 0.26, 0.29, 1.0), roughness=0.82, bump_strength=0.16)
+    mat_glow = sc.make_pbr_material("MAT_SiloLevelGlow", base_color=(1.0, 0.85, 0.48, 1.0), emission_color=(1.0, 0.78, 0.35, 1.0), emission_strength=2.2)
+    grp = bpy.data.objects.new("SiloCutawayGrid", None)
+    grp.location = loc
+    _link(grp)
+
+    for c in range(cols):
+        cx = (c - (cols - 1) * 0.5) * 1.45
+        bpy.ops.mesh.primitive_cylinder_add(radius=0.58, depth=floors * 0.52, vertices=24, location=(cx, 0.15, floors * 0.26))
+        shaft = bpy.context.active_object
+        shaft.data.materials.append(mat_conc)
+        shaft.parent = grp
+        for fl in range(floors):
+            bpy.ops.mesh.primitive_cube_add(size=1.0, location=(cx, -0.35, 0.28 + fl * 0.50))
+            win = bpy.context.active_object
+            win.scale = (0.78, 0.14, 0.26)
+            win.data.materials.append(mat_glow)
+            win.parent = grp
     return grp

@@ -16,7 +16,7 @@ function parseFps(rateStr) {
 /**
  * Stage 5: Runs ffprobe on the final MP4 and enforces strict YouTube Shorts QA bounds.
  */
-export async function probeAndValidateMp4(mp4Path) {
+export async function probeAndValidateMp4(mp4Path, { maxDuration = 59 } = {}) {
   const { stdout } = await execFileAsync('ffprobe', [
     '-v', 'error',
     '-show_entries', 'format=duration:stream=codec_type,width,height,r_frame_rate,avg_frame_rate',
@@ -47,8 +47,8 @@ export async function probeAndValidateMp4(mp4Path) {
     failures.push('Missing audio stream');
   }
 
-  if (!Number.isFinite(duration) || duration < 15 || duration > 59) {
-    failures.push(`Duration ${duration.toFixed(2)}s outside Shorts QA window (15s-59s)`);
+  if (!Number.isFinite(duration) || duration < 15 || duration > maxDuration) {
+    failures.push(`Duration ${duration.toFixed(2)}s outside Shorts QA window (15s-${maxDuration}s)`);
   }
 
   const result = {
@@ -70,11 +70,13 @@ export async function probeAndValidateMp4(mp4Path) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const fileIdx = process.argv.indexOf('--file');
+  const maxIdx = process.argv.indexOf('--max-duration');
   const target = fileIdx !== -1 ? process.argv[fileIdx + 1] : process.argv[2];
+  const maxDuration = maxIdx !== -1 ? Number(process.argv[maxIdx + 1]) || 59 : 59;
   if (!target) {
-    console.error('Usage: node scripts/qa_probe.mjs --file export/<job_id>.mp4');
+    console.error('Usage: node scripts/qa_probe.mjs --file export/<job_id>.mp4 [--max-duration 59|178]');
     process.exit(1);
   }
-  const summary = await probeAndValidateMp4(target);
+  const summary = await probeAndValidateMp4(target, { maxDuration });
   console.log('[Stage 5] QA PASSED:', JSON.stringify(summary));
 }

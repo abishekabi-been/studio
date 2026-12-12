@@ -1,14 +1,17 @@
 """
-Headless Blender per-shot renderer for AutoShorts Studio.
+Headless Blender per-shot renderer for AutoShorts Studio with sharded CI support.
 Usage:
   blender --background --python engines/blender-studio/render_episode.py -- \
-    --episode induction-magnet --shots-dir tmp/shots --stills-dir tmp/stills --fps 24
+    --episode induction-magnet --mode stills-only --stills-dir tmp/stills --still-samples 32
+  blender --background --python engines/blender-studio/render_episode.py -- \
+    --episode induction-magnet --mode video-only --shard 0 --shards 5 --shots-dir tmp/shots --fps 20 --samples 16
 """
 
 import argparse
 import importlib.util
 import json
 import sys
+import time
 from pathlib import Path
 
 import bpy
@@ -29,13 +32,18 @@ def parse_args():
         argv = []
     parser = argparse.ArgumentParser()
     parser.add_argument("--episode", required=True)
+    parser.add_argument("--mode", choices=["stills-only", "video-only", "all"], default="all")
+    parser.add_argument("--shard", type=int, default=0)
+    parser.add_argument("--shards", type=int, default=1)
     parser.add_argument("--shots-dir", default="tmp/shots")
     parser.add_argument("--stills-dir", default="tmp/stills")
-    parser.add_argument("--fps", type=int, default=24)
-    parser.add_argument("--samples", type=int, default=8)
-    parser.add_argument("--still-samples", type=int, default=20)
+    parser.add_argument("--fps", type=int, default=20)
+    parser.add_argument("--samples", type=int, default=16)
+    parser.add_argument("--still-samples", type=int, default=32)
     parser.add_argument("--res-x", type=int, default=540)
     parser.add_argument("--res-y", type=int, default=960)
+    parser.add_argument("--still-res-x", type=int, default=720)
+    parser.add_argument("--still-res-y", type=int, default=1280)
     return parser.parse_args(argv)
 
 
@@ -66,12 +74,16 @@ def main():
 
     ep_mod = load_episode_module(ep_dir)
     builders = ep_mod.SHOT_BUILDERS
+    num_shards = max(1, int(args.shards))
 
     for idx, builder in enumerate(builders):
+        if idx % num_shards != args.shard:
+            continue
+
         shot_num = idx + 1
         shot_id = f"shot-{shot_num:02d}"
         override_clip = clips_dir / f"{shot_id}.mp4"
-        if override_clip.exists():
+        if args.mode == "video-only" and override_clip.exists():
             print(f"[Blender] Skipping {shot_id} (Tier 2 clip override found at {override_clip})")
             continue
 
@@ -94,31 +106,33 @@ def main():
         scene.frame_start = 1
         scene.frame_end = n_frames
 
-        # 1. Render representative mid-action PNG keyframe at crisp 1080x1920 for Visual Critic
-        mid_frame = max(1, min(n_frames, round(n_frames * 0.55)))
-        still_path = stills_dir / f"{shot_id}.png"
-        scene.render.resolution_x = 1080
-        scene.render.resolution_y = 1920
-        scene.cycles.samples = args.still_samples
-        scene.render.image_settings.file_format = "PNG"
-        scene.render.filepath = str(still_path)
-        scene.frame_set(mid_frame)
-        bpy.ops.render.render(write_still=True)
-        print(f"[Blender] Rendered still {still_path.name} (frame {mid_frame}/{n_frames})")
+        if args.mode in ("stills-only", "all"):
+            t0 = time.time()
+            mid_frame = max(1, min(n_frames, round(n_frames * 0.55)))
+            still_path = stills_dir / f"{shot_id}.png"
+            scene.render.resolution_x = args.still_res_x
+            scene.render.resolution_y = args.still_res_y
+            scene.cycles.samples = args.still_samples
+            scene.render.image_settings.file_format = "PNG"
+            scene.render.filepath = str(still_path)
+            scene.frame_set(mid_frame)
+            bpy.ops.render.render(write_still=True)
+            print(f"[Blender] Shot {shot_num:02d} still rendered in {time.time() - t0:.1f}s ({still_path.name})")
 
-        # 2. Render per-shot animation MP4
-        mp4_path = shots_dir / f"{shot_id}.mp4"
-        scene.render.resolution_x = args.res_x
-        scene.render.resolution_y = args.res_y
-        scene.cycles.samples = args.samples
-        scene.render.image_settings.file_format = "FFMPEG"
-        scene.render.ffmpeg.format = "MPEG4"
-        scene.render.ffmpeg.codec = "H264"
-        scene.render.ffmpeg.constant_rate_factor = "HIGH"
-        scene.render.ffmpeg.ffmpeg_preset = "GOOD"
-        scene.render.filepath = str(mp4_path)
-        bpy.ops.render.render(animation=True)
-        print(f"[Blender] Rendered {mp4_path.name} ({n_frames} frames @ {args.fps}fps)")
+        if args.mode in ("video-only", "all"):
+            t0 = time.time()
+            mp4_path = shots_dir / f"{shot_id}.mp4"
+            scene.render.resolution_x = args.res_x
+            scene.render.resolution_y = args.res_y
+            scene.cycles.samples = args.samples
+            scene.render.image_settings.file_format = "FFMPEG"
+            scene.render.ffmpeg.format = "MPEG4"
+            scene.render.ffmpeg.codec = "H264"
+            scene.render.ffmpeg.constant_rate_factor = "HIGH"
+            scene.render.ffmpeg.ffmpeg_preset = "GOOD"
+            scene.render.filepath = str(mp4_path)
+            bpy.ops.render.render(animation=True)
+            print(f"[Blender] Shot {shot_num:02d} video rendered in {time.time() - t0:.1f}s ({n_frames} frames @ {args.fps}fps)")
 
 
 if __name__ == "__main__":

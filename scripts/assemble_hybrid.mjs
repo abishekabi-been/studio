@@ -346,7 +346,8 @@ async function main() {
     path.join(stillsDir, 'contact-sheet.png'),
   ]);
 
-  const qa = await probeAndValidateMp4(outMp4);
+  const maxDuration = opts.style === 'blocky-3d-story' || opts.engine === 'cinematic-2d' ? 178 : 59;
+  const qa = await probeAndValidateMp4(outMp4, { maxDuration });
   const metadata = {
     job_id: opts.episode,
     episode: opts.episode,

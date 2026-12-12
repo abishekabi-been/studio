@@ -14,6 +14,8 @@ const REPO_ROOT = path.resolve(ENGINE_DIR, '..', '..');
 
 const rawArgs = process.argv.slice(2);
 let episode = process.env.EPISODE || '';
+let shardIdx = 0;
+let shardsTotal = 1;
 const posArgs = [];
 for (let i = 0; i < rawArgs.length; i += 1) {
   if (rawArgs[i] === '--episode' && rawArgs[i + 1]) {
@@ -21,6 +23,10 @@ for (let i = 0; i < rawArgs.length; i += 1) {
     i += 1;
   } else if (rawArgs[i].startsWith('--episode=')) {
     episode = rawArgs[i].slice('--episode='.length);
+  } else if (rawArgs[i] === '--shard' && rawArgs[i + 1]) {
+    shardIdx = Number(rawArgs[++i]) || 0;
+  } else if (rawArgs[i] === '--shards' && rawArgs[i + 1]) {
+    shardsTotal = Math.max(1, Number(rawArgs[++i]) || 1);
   } else {
     posArgs.push(rawArgs[i]);
   }
@@ -186,25 +192,30 @@ if (mode === 'stills') {
     fs.writeFileSync(path.join(b, `t_${stamp}.png`), await shotPng());
     console.log('still', t.toFixed(2), `${Date.now() - t0} ms`);
   }
-} else if (mode === 'shots') {
-  const shotsDir = a;
-  const stillsDir = b;
-  const fps = Number(c || 24);
-  fs.mkdirSync(shotsDir, { recursive: true });
+} else if (mode === 'shots' || mode === 'shots-stills') {
+  const stillsOnly = mode === 'shots-stills';
+  const shotsDir = stillsOnly ? '' : a;
+  const stillsDir = stillsOnly ? a : b;
+  const fps = Number((stillsOnly ? b : c) || 24);
+  if (shotsDir) fs.mkdirSync(shotsDir, { recursive: true });
   fs.mkdirSync(stillsDir, { recursive: true });
   const meta = await page.evaluate(() => window.SHOTS_META || []);
-  for (const m of meta) {
+  for (let i = 0; i < meta.length; i += 1) {
+    if (!stillsOnly && i % shardsTotal !== shardIdx) continue;
+    const m = meta[i];
     const overridePath = episode
       ? path.join(REPO_ROOT, 'episodes', episode, 'clips', `${m.id}.mp4`)
       : '';
-    if (overridePath && fs.existsSync(overridePath)) {
+    if (!stillsOnly && overridePath && fs.existsSync(overridePath)) {
       console.log(`[threejs] Skipping ${m.id} (Tier 2 clip override present)`);
       continue;
     }
     const midT = m.start + (m.end - m.start) * 0.55;
     await page.evaluate((val) => window.renderAt(val), midT);
     fs.writeFileSync(path.join(stillsDir, `${m.id}.png`), await shotPng());
-    await renderRangeToMp4(path.join(shotsDir, `${m.id}.mp4`), fps, m.start, m.end, m.id);
+    if (!stillsOnly) {
+      await renderRangeToMp4(path.join(shotsDir, `${m.id}.mp4`), fps, m.start, m.end, m.id);
+    }
   }
 } else {
   const fps = Number(b || 24);
