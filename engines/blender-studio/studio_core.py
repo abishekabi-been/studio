@@ -26,19 +26,54 @@ def reset_scene():
     return scene
 
 
+def enable_cycles_gpu(scene):
+    """Auto-detect Cycles GPU backend: OPTIX -> CUDA -> CPU fallback."""
+    scene.render.engine = "CYCLES"
+    try:
+        cprefs = bpy.context.preferences.addons["cycles"].preferences
+    except Exception:
+        scene.cycles.device = "CPU"
+        print("[Blender] Cycles compute device: CPU (cycles prefs unavailable)")
+        return "CPU"
+
+    for backend in ("OPTIX", "CUDA"):
+        try:
+            cprefs.compute_device_type = backend
+            cprefs.get_devices()
+            gpu_devices = [d for d in cprefs.devices if d.type == backend]
+            if not gpu_devices:
+                gpu_devices = [d for d in cprefs.devices if d.type in ("OPTIX", "CUDA")]
+            if gpu_devices:
+                for d in cprefs.devices:
+                    d.use = d.type in ("OPTIX", "CUDA")
+                scene.cycles.device = "GPU"
+                names = ", ".join(d.name for d in gpu_devices)
+                print(f"[Blender] Cycles compute device: {backend} ({len(gpu_devices)} GPU: {names})")
+                return backend
+        except Exception:
+            continue
+
+    try:
+        cprefs.compute_device_type = "NONE"
+    except Exception:
+        pass
+    scene.cycles.device = "CPU"
+    print("[Blender] Cycles compute device: CPU (no GPU device detected)")
+    return "CPU"
+
+
 def configure_cycles_agx(
     scene,
-    res_x=540,
-    res_y=960,
-    fps=20,
-    samples=16,
+    res_x=1080,
+    res_y=1920,
+    fps=30,
+    samples=32,
     high_contrast=False,
 ):
-    scene.render.engine = "CYCLES"
-    scene.cycles.device = "CPU"
+    enable_cycles_gpu(scene)
     scene.cycles.samples = int(samples)
     scene.cycles.use_adaptive_sampling = True
-    scene.cycles.adaptive_threshold = 0.08 if int(samples) <= 10 else 0.05
+    scene.cycles.adaptive_threshold = 0.03
     scene.cycles.use_denoising = True
     try:
         scene.cycles.denoiser = "OPENIMAGEDENOISE"
@@ -50,13 +85,12 @@ def configure_cycles_agx(
     except Exception:
         pass
     scene.render.use_persistent_data = True
-    fast_video = int(samples) <= 10
-    scene.cycles.max_bounces = 2 if fast_video else 3
-    scene.cycles.diffuse_bounces = 1
-    scene.cycles.glossy_bounces = 1
-    scene.cycles.transmission_bounces = 1 if fast_video else 2
+    scene.cycles.max_bounces = 4
+    scene.cycles.diffuse_bounces = 2
+    scene.cycles.glossy_bounces = 2
+    scene.cycles.transmission_bounces = 4
     scene.cycles.volume_bounces = 0
-    scene.cycles.transparent_max_bounces = 1 if fast_video else 2
+    scene.cycles.transparent_max_bounces = 4
 
     scene.render.resolution_x = int(res_x)
     scene.render.resolution_y = int(res_y)
