@@ -25,6 +25,7 @@ const SMALL_WORDS = new Set([
 
 function resolveStyle(styleArg, episode) {
   if (styleArg && styleArg !== 'auto') return styleArg;
+  if (/silo|roblox/i.test(episode)) return 'roblox-3d-story';
   if (/everest|mega/i.test(episode)) return 'mega-engineering-3d';
   if (/ring|town|blocky/i.test(episode)) return 'blocky-3d-story';
   return 'zackdfilms-3d';
@@ -109,7 +110,8 @@ function groupWordsIntoCaptionBeats(words, maxw = 3, maxc = 18) {
 
 function buildAssSubtitles(words, styleName) {
   const isBlocky = styleName === 'blocky-3d-story';
-  const beats = groupWordsIntoCaptionBeats(words, isBlocky ? 1 : 3, isBlocky ? 12 : 18);
+  const isRoblox = styleName === 'roblox-3d-story';
+  const beats = groupWordsIntoCaptionBeats(words, isBlocky || isRoblox ? 1 : 3, isBlocky || isRoblox ? 14 : 18);
   const header = [
     '[Script Info]',
     'ScriptType: v4.00+',
@@ -120,16 +122,19 @@ function buildAssSubtitles(words, styleName) {
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    isBlocky
-      ? 'Style: ZackCap,DejaVu Sans,84,&H00FFFFFF,&H00FFFFFF,&H00000000,&HD8000000,-1,0,0,0,100,100,-0.5,0,1,3.2,4.8,2,72,150,380,1'
-      : 'Style: ZackCap,DejaVu Sans,72,&H00FFFFFF,&H00FFFFFF,&H55000000,&HD0000000,-1,0,0,0,100,100,-0.5,0,1,2.2,4.5,2,72,150,380,1',
+    isRoblox
+      ? 'Style: ZackCap,DejaVu Sans,88,&H00FFFFFF,&H00FFFFFF,&H00000000,&HB8000000,-1,0,0,0,100,100,-0.5,0,1,4.2,3.2,2,72,150,420,1'
+      : isBlocky
+        ? 'Style: ZackCap,DejaVu Sans,84,&H00FFFFFF,&H00FFFFFF,&H00000000,&HD8000000,-1,0,0,0,100,100,-0.5,0,1,3.2,4.8,2,72,150,380,1'
+        : 'Style: ZackCap,DejaVu Sans,72,&H00FFFFFF,&H00FFFFFF,&H55000000,&HD0000000,-1,0,0,0,100,100,-0.5,0,1,2.2,4.5,2,72,150,380,1',
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
   ];
 
   const events = beats.map((b, idx) => {
-    const text = isBlocky && idx % 2 === 1 ? `{\\c&H000AD6FF&}${b.text}` : b.text;
+    const cleanText = isRoblox ? b.text.toLowerCase() : b.text;
+    const text = isBlocky && idx % 2 === 1 ? `{\\c&H000AD6FF&}${cleanText}` : cleanText;
     return `Dialogue: 0,${formatAssTime(b.start)},${formatAssTime(b.end)},ZackCap,,0,0,0,,${text}`;
   });
   return [...header, ...events].join('\n');
@@ -346,7 +351,10 @@ async function main() {
     path.join(stillsDir, 'contact-sheet.png'),
   ]);
 
-  const maxDuration = opts.style === 'blocky-3d-story' || opts.engine === 'cinematic-2d' ? 178 : 59;
+  const maxDuration =
+    opts.style === 'blocky-3d-story' || opts.style === 'roblox-3d-story' || opts.engine === 'cinematic-2d'
+      ? 178
+      : 59;
   const qa = await probeAndValidateMp4(outMp4, { maxDuration });
   const metadata = {
     job_id: opts.episode,

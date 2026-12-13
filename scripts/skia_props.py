@@ -155,3 +155,63 @@ def render_monitor_screen(
 
 def render_oxygen_label(code: str = "OXYGEN", pct: str = "98%", out_path: Path | str = "/tmp/oxygen_lbl.png") -> str:
     return render_plaque(f"{code} {pct}", out_path, bg_hex="#0f3a5c", fg_hex="#ffffff", border_hex="#38bdf8", w=512, h=256)
+
+
+def render_landscape_monitor(
+    mode: str,
+    header_text: str,
+    out_path: Path | str,
+    w: int = 768,
+    h: int = 512,
+) -> str:
+    """Render a stylized wasteland or lush green valley display for Silo control-room monitors."""
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    is_lush = mode == "lush"
+    sky_top = (38, 132, 235, 255) if is_lush else (52, 56, 62, 255)
+    hill_back = (44, 148, 56, 255) if is_lush else (78, 78, 82, 255)
+    hill_front = (68, 188, 64, 255) if is_lush else (96, 94, 92, 255)
+    hdr_col = (34, 197, 94, 255) if is_lush else (239, 68, 68, 255)
+
+    try:
+        import skia
+
+        surface = skia.Surface(w, h)
+        c = surface.getCanvas()
+        c.clear(skia.Color(*sky_top))
+
+        if is_lush:
+            c.drawCircle(w * 0.78, h * 0.28, 42, skia.Paint(Color=skia.Color(255, 230, 100, 255), AntiAlias=True))
+
+        c.drawOval(skia.Rect.MakeXYWH(-80, h * 0.45, w * 0.8, h * 0.7), skia.Paint(Color=skia.Color(*hill_back), AntiAlias=True))
+        c.drawOval(skia.Rect.MakeXYWH(w * 0.25, h * 0.50, w * 0.85, h * 0.7), skia.Paint(Color=skia.Color(*hill_front), AntiAlias=True))
+
+        if not is_lush:
+            tree_p = skia.Paint(Color=skia.Color(35, 36, 40, 255), StrokeWidth=8, AntiAlias=True)
+            c.drawLine(w * 0.28, h * 0.72, w * 0.28, h * 0.42, tree_p)
+            c.drawLine(w * 0.28, h * 0.52, w * 0.20, h * 0.40, tree_p)
+            c.drawLine(w * 0.28, h * 0.54, w * 0.36, h * 0.44, tree_p)
+
+        c.drawRect(skia.Rect.MakeXYWH(18, 18, w - 36, 56), skia.Paint(Color=skia.Color(*hdr_col), AntiAlias=True))
+        font_path = _find_open_font()
+        tf = skia.Typeface.MakeFromFile(font_path) if font_path else skia.Typeface(None, skia.FontStyle.Bold())
+        f_hdr = skia.Font(tf, 34)
+        c.drawString(header_text, 34, 58, f_hdr, skia.Paint(Color=skia.Color(10, 14, 18, 255), AntiAlias=True))
+
+        surface.makeImageSnapshot().save(str(out), skia.kPNG)
+        return str(out)
+    except ImportError:
+        from PIL import Image, ImageDraw, ImageFont
+
+        img = Image.new("RGBA", (w, h), sky_top)
+        d = ImageDraw.Draw(img)
+        if is_lush:
+            d.ellipse([w * 0.72, h * 0.18, w * 0.84, h * 0.36], fill=(255, 230, 100, 255))
+        d.ellipse([-80, h * 0.45, w * 0.72, h * 1.15], fill=hill_back)
+        d.ellipse([w * 0.25, h * 0.50, w * 1.1, h * 1.2], fill=hill_front)
+        d.rectangle([18, 18, w - 18, 74], fill=hdr_col)
+        font_path = _find_open_font()
+        f_h = ImageFont.truetype(font_path, 32) if font_path else ImageFont.load_default()
+        d.text((34, 30), header_text, fill=(10, 14, 18, 255), font=f_h)
+        img.save(str(out))
+        return str(out)

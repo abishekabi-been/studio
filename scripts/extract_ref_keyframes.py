@@ -12,7 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-STYLES = ("zackdfilms-3d", "mega-engineering-3d", "blocky-3d-story")
+STYLES = ("roblox-3d-story", "zackdfilms-3d", "mega-engineering-3d", "blocky-3d-story")
 VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".webm", ".mkv"}
 
 

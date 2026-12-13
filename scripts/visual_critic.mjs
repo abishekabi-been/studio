@@ -23,6 +23,7 @@ const execFileAsync = promisify(execFile);
 
 function resolveStyle(styleArg, episode) {
   if (styleArg && styleArg !== 'auto') return styleArg;
+  if (/silo|roblox/i.test(episode)) return 'roblox-3d-story';
   if (/everest|mega/i.test(episode)) return 'mega-engineering-3d';
   if (/ring|town|blocky/i.test(episode)) return 'blocky-3d-story';
   return 'zackdfilms-3d';
@@ -289,7 +290,7 @@ async function runFinalVideoCompare({ opts, rootDir, epDir, rubricText, styleShe
     throw new Error(`Final MP4 not found for verification: ${videoPath}`);
   }
 
-  const maxDuration = opts.style === 'blocky-3d-story' ? 178 : 59;
+  const maxDuration = opts.style === 'blocky-3d-story' || opts.style === 'roblox-3d-story' ? 178 : 59;
   let qaPassed = false;
   let qaResult = null;
   let qaError = null;

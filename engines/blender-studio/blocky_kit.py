@@ -459,7 +459,7 @@ def make_roblox_character(
         lbl.data.materials.append(_make_image_material(f"MAT_{name}_OxyLbl", lbl_path, emission_strength=0.4))
         lbl.parent = root
 
-    return {"root": root, "torso": torso, "head": head_pivot, "arms": arms}
+    return {"root": root, "torso": torso, "head": head_pivot, "arms": arms, "face": face}
 
 
 def build_silo_vault_door(loc=(0, 0, 0), open_fraction=0.0):
@@ -511,27 +511,35 @@ def build_control_room(loc=(0, 0, 0)):
     desk.data.materials.append(mat_desk)
     desk.parent = grp
 
-    s1 = skia_props.render_monitor_screen("SILO LEVEL 01", ["AIRLOCK: SEALED", "O2 RESERVE: 98%", "EXTERIOR: TOXIC"], Path(bpy.app.tempdir or "/tmp") / "mon1.png")
-    s2 = skia_props.render_monitor_screen("OPTICS FEED", ["CAMERA A: OFFLINE", "MOTION: DETECTED", "OVERRIDE: LOCKED"], Path(bpy.app.tempdir or "/tmp") / "mon2.png", accent_hex="#ff3b30")
-    for sx, scr in ((-0.52, s1), (0.52, s2)):
-        bpy.ops.mesh.primitive_plane_add(size=0.82, location=(sx, 0.1, 1.18), rotation=(math.radians(78), 0, 0))
+    s1 = skia_props.render_landscape_monitor("wasteland", "CAM 01: DEAD ZONE", Path(bpy.app.tempdir or "/tmp") / "mon1.png")
+    s2 = skia_props.render_landscape_monitor("lush", "CAM 02: LIVE GREEN", Path(bpy.app.tempdir or "/tmp") / "mon2.png")
+    for sx, scr in ((-0.54, s1), (0.54, s2)):
+        bpy.ops.mesh.primitive_plane_add(size=0.86, location=(sx, 0.1, 1.20), rotation=(math.radians(78), 0, 0))
         mon = bpy.context.active_object
-        mon.scale = (1.1, 0.72, 1.0)
-        mon.data.materials.append(_make_image_material(f"MAT_Mon_{sx}", scr, emission_strength=1.6))
+        mon.scale = (1.12, 0.74, 1.0)
+        mon.data.materials.append(_make_image_material(f"MAT_Mon_{sx}", scr, emission_strength=1.8))
         mon.parent = grp
 
+    # Hanging dark ceiling cables behind monitors
+    mat_cable = sc.make_pbr_material("MAT_CtrlCable", base_color=(0.06, 0.06, 0.08, 1.0), roughness=0.4)
+    for cx in (-0.85, -0.35, 0.25, 0.80):
+        bpy.ops.mesh.primitive_cylinder_add(radius=0.025, depth=1.6, vertices=8, location=(cx, 0.38, 2.25))
+        cb = bpy.context.active_object
+        cb.data.materials.append(mat_cable)
+        cb.parent = grp
+
     plaque_path = skia_props.render_plaque("DON'T ASK", Path(bpy.app.tempdir or "/tmp") / "dont_ask.png", bg_hex="#18181b", fg_hex="#ffffff", border_hex="#ffd60a")
-    bpy.ops.mesh.primitive_plane_add(size=0.75, location=(0, 0.55, 1.85), rotation=(math.radians(90), 0, 0))
+    bpy.ops.mesh.primitive_plane_add(size=0.75, location=(0, 0.55, 1.90), rotation=(math.radians(90), 0, 0))
     pl = bpy.context.active_object
     pl.scale = (1.2, 0.6, 1.0)
-    pl.data.materials.append(_make_image_material("MAT_DontAsk", plaque_path, emission_strength=0.4))
+    pl.data.materials.append(_make_image_material("MAT_DontAsk", plaque_path, emission_strength=0.45))
     pl.parent = grp
     return grp
 
 
 def build_valley_hills(loc=(0, 0, 0)):
     """Sunlit wildflower valley hills with procedural grass and bright flower dots."""
-    mat_grass = sc.make_pbr_material("MAT_ValleyGrass", base_color=(0.18, 0.58, 0.18, 1.0), roughness=0.72, bump_strength=0.14)
+    mat_grass = sc.make_pbr_material("MAT_ValleyGrass", base_color=(0.18, 0.62, 0.18, 1.0), roughness=0.68, bump_strength=0.14)
     bpy.ops.mesh.primitive_grid_add(x_subdivisions=24, y_subdivisions=24, size=18.0, location=loc)
     hills = bpy.context.active_object
     for v in hills.data.vertices:
@@ -539,6 +547,19 @@ def build_valley_hills(loc=(0, 0, 0)):
     for p in hills.data.polygons:
         p.use_smooth = True
     hills.data.materials.append(mat_grass)
+
+    flower_mats = [
+        sc.make_pbr_material("MAT_FlowerYellow", base_color=(1.0, 0.85, 0.12, 1.0), roughness=0.35),
+        sc.make_pbr_material("MAT_FlowerPink", base_color=(0.98, 0.38, 0.62, 1.0), roughness=0.35),
+        sc.make_pbr_material("MAT_FlowerWhite", base_color=(0.98, 0.98, 1.0, 1.0), roughness=0.35),
+    ]
+    for i in range(28):
+        fx = ((i * 37) % 100 - 50) * 0.11
+        fy = ((i * 53) % 100 - 50) * 0.11
+        fz = loc[2] + 0.45 * math.sin(fx * 0.45) * math.cos(fy * 0.4) + 0.18 * math.sin(fx * 1.1) + 0.04
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.06, segments=8, ring_count=6, location=(loc[0] + fx, loc[1] + fy, fz))
+        fl = bpy.context.active_object
+        fl.data.materials.append(flower_mats[i % len(flower_mats)])
     return hills
 
 

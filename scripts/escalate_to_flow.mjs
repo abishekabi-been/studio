@@ -14,6 +14,7 @@ import path from 'node:path';
 
 function resolveStyle(styleArg, episode) {
   if (styleArg && styleArg !== 'auto') return styleArg;
+  if (/silo|roblox/i.test(episode)) return 'roblox-3d-story';
   if (/everest|mega/i.test(episode)) return 'mega-engineering-3d';
   if (/ring|town|blocky/i.test(episode)) return 'blocky-3d-story';
   return 'zackdfilms-3d';
@@ -47,9 +48,11 @@ function buildFlowPrompt({ styleName, narration, targetDuration, defects, sugges
   const styleDesc =
     styleName === 'mega-engineering-3d'
       ? 'Mega-engineering 3D cutaway animation (@AETHELFANTASYFILMS look), high-contrast alpine daylight or dark subterranean magma hall, displaced rock strata, industrial cranes/electromagnets.'
-      : styleName === 'blocky-3d-story'
-        ? 'Stylized blocky 3D adventure animation (@JEXARIOO look), beveled voxel/blocky characters with 2D cartoon expressions, vibrant low-poly rotating ring town & brass gears.'
-        : 'Stylized 3D scientific cutaway animation (@zackdfilms studio look), bright studio sky blue gradient (#59B8FF to #8ED6FF), softbox key lighting with cool rim light and grounded shadows.';
+      : styleName === 'roblox-3d-story'
+        ? 'Roblox-style 3D underground silo narrative animation (Video-93191 look), smooth capped cylinder heads with 2D cartoon face expressions, beveled blocky rigs, steel corridors, dual control monitors, hazmat suits, and sunlit wildflower hills.'
+        : styleName === 'blocky-3d-story'
+          ? 'Stylized blocky 3D adventure animation (@JEXARIOO look), beveled voxel/blocky characters with 2D cartoon expressions, vibrant low-poly rotating ring town & brass gears.'
+          : 'Stylized 3D scientific cutaway animation (@zackdfilms studio look), bright studio sky blue gradient (#59B8FF to #8ED6FF), softbox key lighting with cool rim light and grounded shadows.';
   return [
     `Vertical 9:16 ${styleDesc} ${durRounded}s continuous smooth camera push-in.`,
     `Scene depicts literally: "${narration}".`,
