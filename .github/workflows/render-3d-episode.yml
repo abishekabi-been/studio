@@ -141,9 +141,9 @@ jobs:
               --episode "${EP}" \
               --mode stills-only \
               --stills-dir tmp/stills \
-              --still-samples 32 \
-              --still-res-x 720 \
-              --still-res-y 1280
+              --still-samples 20 \
+              --still-res-x 540 \
+              --still-res-y 960
           elif [ "$ENG" = "threejs-pbr" ]; then
             node engines/zach-d-films/render.mjs shots-stills tmp/stills --episode "${EP}"
           elif [ "$ENG" = "cinematic-2d" ]; then
@@ -194,7 +194,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 
     steps:
       - name: Checkout repository
@@ -263,7 +263,7 @@ jobs:
           npm install --no-audit --no-fund
           npx playwright install --with-deps chromium
 
-      - name: Render shard ${{ matrix.shard }} of 5
+      - name: Render shard ${{ matrix.shard }} of 10
         env:
           GL: swiftshader
           ANIM_BROWSER: bundled
@@ -276,14 +276,14 @@ jobs:
               --episode "${EP}" \
               --mode video-only \
               --shard ${{ matrix.shard }} \
-              --shards 5 \
+              --shards 10 \
               --shots-dir tmp/shots \
-              --fps 20 \
-              --samples 16 \
-              --res-x 540 \
-              --res-y 960
+              --fps 15 \
+              --samples 6 \
+              --res-x 360 \
+              --res-y 640
           elif [ "$ENG" = "threejs-pbr" ]; then
-            node engines/zach-d-films/render.mjs shots tmp/shots tmp/stills 24 --episode "${EP}" --shard ${{ matrix.shard }} --shards 5
+            node engines/zach-d-films/render.mjs shots tmp/shots tmp/stills 24 --episode "${EP}" --shard ${{ matrix.shard }} --shards 10
           elif [ "$ENG" = "cinematic-2d" ] && [ "${{ matrix.shard }}" = "0" ]; then
             python engines/cinematic-2d/scripts/render.py --project "episodes/${EP}" --size 1080x1920 --out "tmp/shots/cinematic_full.mp4" --audio "episodes/${EP}/audio/vo.wav"
           fi
@@ -320,7 +320,7 @@ jobs:
         with:
           name: plan-bundle-${{ github.run_number }}
 
-      - name: Download all 5 rendered shot shards
+      - name: Download all rendered shot shards
         uses: actions/download-artifact@v4
         with:
           pattern: shard-*-${{ github.run_number }}

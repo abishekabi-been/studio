@@ -38,7 +38,7 @@ def configure_cycles_agx(
     scene.cycles.device = "CPU"
     scene.cycles.samples = int(samples)
     scene.cycles.use_adaptive_sampling = True
-    scene.cycles.adaptive_threshold = 0.05
+    scene.cycles.adaptive_threshold = 0.08 if int(samples) <= 10 else 0.05
     scene.cycles.use_denoising = True
     try:
         scene.cycles.denoiser = "OPENIMAGEDENOISE"
@@ -50,12 +50,13 @@ def configure_cycles_agx(
     except Exception:
         pass
     scene.render.use_persistent_data = True
-    scene.cycles.max_bounces = 3
+    fast_video = int(samples) <= 10
+    scene.cycles.max_bounces = 2 if fast_video else 3
     scene.cycles.diffuse_bounces = 1
     scene.cycles.glossy_bounces = 1
-    scene.cycles.transmission_bounces = 2
+    scene.cycles.transmission_bounces = 1 if fast_video else 2
     scene.cycles.volume_bounces = 0
-    scene.cycles.transparent_max_bounces = 2
+    scene.cycles.transparent_max_bounces = 1 if fast_video else 2
 
     scene.render.resolution_x = int(res_x)
     scene.render.resolution_y = int(res_y)
