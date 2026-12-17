@@ -27,7 +27,7 @@ def reset_scene():
 
 
 def enable_cycles_gpu(scene):
-    """Auto-detect Cycles GPU backend: OPTIX -> CUDA -> CPU fallback."""
+    """Auto-detect Cycles GPU backend: CUDA (precompiled T4 cubin) -> OPTIX -> CPU fallback."""
     scene.render.engine = "CYCLES"
     try:
         cprefs = bpy.context.preferences.addons["cycles"].preferences
@@ -36,16 +36,14 @@ def enable_cycles_gpu(scene):
         print("[Blender] Cycles compute device: CPU (cycles prefs unavailable)")
         return "CPU"
 
-    for backend in ("OPTIX", "CUDA"):
+    for backend in ("CUDA", "OPTIX"):
         try:
             cprefs.compute_device_type = backend
             cprefs.get_devices()
             gpu_devices = [d for d in cprefs.devices if d.type == backend]
-            if not gpu_devices:
-                gpu_devices = [d for d in cprefs.devices if d.type in ("OPTIX", "CUDA")]
             if gpu_devices:
                 for d in cprefs.devices:
-                    d.use = d.type in ("OPTIX", "CUDA")
+                    d.use = d.type == backend
                 scene.cycles.device = "GPU"
                 names = ", ".join(d.name for d in gpu_devices)
                 print(f"[Blender] Cycles compute device: {backend} ({len(gpu_devices)} GPU: {names})")
