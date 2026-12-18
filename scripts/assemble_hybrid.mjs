@@ -130,7 +130,7 @@ function buildAssSubtitles(words, styleName) {
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
     isGoopie
-      ? 'Style: ZackCap,DejaVu Sans,112,&H0035E1FF,&H0035E1FF,&H00000000,&HC0000000,-1,0,0,0,100,100,-0.5,0,1,7.5,2.8,2,72,150,415,1'
+      ? 'Style: ZackCap,DejaVu Sans,104,&H0035E1FF,&H0035E1FF,&H00000000,&HC0000000,-1,0,0,0,100,100,-0.5,0,1,7.2,2.6,2,96,165,365,1'
       : isRoblox
         ? 'Style: ZackCap,DejaVu Sans,88,&H00FFFFFF,&H00FFFFFF,&H00000000,&HB8000000,-1,0,0,0,100,100,-0.5,0,1,4.2,3.2,2,72,150,420,1'
         : isBlocky
@@ -143,8 +143,9 @@ function buildAssSubtitles(words, styleName) {
 
   const events = beats.map((b, idx) => {
     const cleanText = isRoblox ? b.text.toLowerCase() : b.text;
+    const isLongWord = cleanText.length >= 10;
     const text = isGoopie
-      ? `{\\fscx107\\fscy107\\t(0,85,\\fscx100\\fscy100)}${cleanText}`
+      ? `${isLongWord ? '{\\fs90\\fscx106\\fscy106\\t(0,85,\\fscx100\\fscy100)}' : '{\\fscx106\\fscy106\\t(0,85,\\fscx100\\fscy100)}'}${cleanText}`
       : isBlocky && idx % 2 === 1
         ? `{\\c&H000AD6FF&}${cleanText}`
         : cleanText;

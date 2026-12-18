@@ -95,11 +95,13 @@ def build_shot_02(scene, n_frames, fps):
 
 
 def build_shot_03(scene, n_frames, fps):
-    """Shot 3: Split-world high-contrast establishing shot (bright vs drab + RULE #1 yellow pill)."""
+    """Shot 3: Rich dual-tone split-world establishing shot (drab vs vibrant town + characters + NO CROSSING divider + RULE #1 pill)."""
     _clear_handlers()
     sc.setup_goopie_lighting(scene, "bright_town_day")
     mat_bright = sc.make_textured_grass_material("MAT_SplitBright")
-    mat_drab = sc.make_cobblestone_material("MAT_SplitDrab", scale=6.0, tint=(0.30, 0.29, 0.27, 1.0))
+    mat_brick = sc.make_brick_runner_material("MAT_SplitBrick", scale=6.0)
+    mat_drab = sc.make_cobblestone_material("MAT_SplitDrab", scale=6.5, tint=(0.28, 0.27, 0.25, 1.0))
+    mat_curb = sc.make_pbr_material("MAT_SplitCurb", base_color=(0.94, 0.22, 0.20, 1.0), roughness=0.45)
 
     bpy.ops.mesh.primitive_cube_add(size=1.0, location=(-2.5, 3.0, 0.0))
     lb = bpy.context.active_object
@@ -111,26 +113,67 @@ def build_shot_03(scene, n_frames, fps):
     rb.scale = (5.0, 12.0, 0.2)
     rb.data.materials.append(mat_bright)
 
-    bk.build_pitched_house(loc=(-1.4, 3.2, 0.1), wall_color=(0.35, 0.34, 0.32, 1.0), roof_color=(0.24, 0.24, 0.24, 1.0), scale=2.2)
-    bk.build_pitched_house(loc=(-2.6, 5.5, 0.1), wall_color=(0.28, 0.27, 0.26, 1.0), roof_color=(0.20, 0.20, 0.20, 1.0), scale=2.5)
-    bk.build_pitched_house(loc=(1.4, 3.2, 0.1), wall_color=(0.95, 0.42, 0.34, 1.0), roof_color=(0.20, 0.52, 0.92, 1.0), scale=2.2)
-    bk.build_pitched_house(loc=(2.5, 5.5, 0.1), wall_color=(0.30, 0.68, 0.94, 1.0), roof_color=(0.92, 0.54, 0.18, 1.0), scale=2.5)
-    bk.build_stylized_tree(loc=(2.3, 2.0, 0.1), scale=0.95)
-    bk.build_stylized_tree(loc=(0.8, 4.4, 0.1), scale=0.75)
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(1.1, 3.0, 0.08))
+    path_r = bpy.context.active_object
+    path_r.scale = (1.1, 10.0, 0.06)
+    sc.add_bevel_smooth(path_r, 0.015, 2)
+    path_r.data.materials.append(mat_brick)
 
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 3.0, 0.12))
+    curb = bpy.context.active_object
+    curb.scale = (0.14, 12.0, 0.10)
+    sc.add_bevel_smooth(curb, 0.015, 2)
+    curb.data.materials.append(mat_curb)
+
+    # Drab left side: dark houses, dumpster prop, stink clouds & grumpy neighbor
+    bk.build_pitched_house(loc=(-1.7, 3.6, 0.1), wall_color=(0.30, 0.29, 0.28, 1.0), roof_color=(0.18, 0.18, 0.19, 1.0), scale=2.4)
+    bk.build_pitched_house(loc=(-2.6, 6.2, 0.1), wall_color=(0.24, 0.23, 0.22, 1.0), roof_color=(0.15, 0.15, 0.16, 1.0), scale=2.7)
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(-1.25, 2.3, 0.45))
+    dumpster = bpy.context.active_object
+    dumpster.scale = (0.85, 0.65, 0.70)
+    sc.add_bevel_smooth(dumpster, 0.02, 2)
+    dumpster.data.materials.append(sc.make_pbr_material("MAT_Dumpster", base_color=(0.22, 0.30, 0.20, 1.0), roughness=0.65))
+
+    drab_npc = bk.make_goopie_character(
+        "DrabGuy_S3", loc=(-0.78, 1.55, 0.1), rot_z=-0.22,
+        skin=(0.82, 0.74, 0.64, 1.0), shirt=(0.28, 0.30, 0.26, 1.0),
+        pants=(0.16, 0.17, 0.19, 1.0), shoes=(0.22, 0.22, 0.24, 1.0),
+        hair_color=(0.16, 0.15, 0.14, 1.0), hair_style="parted",
+        face_path=_tex("face_drab_s3.png", sp.render_goopie_face, expression="frown", blush=False),
+        scale=0.92,
+    )
     stink_p = _tex("stink.png", sp.render_particle_sprite, kind="stink")
-    bk.build_floating_card_plane("Stink_Split1", stink_p, loc=(-1.3, 2.4, 2.0), width=1.1, height=1.1, emission_strength=0.45)
-    bk.build_floating_card_plane("Stink_Split2", stink_p, loc=(-2.1, 4.2, 2.2), width=1.2, height=1.2, emission_strength=0.45)
+    bk.build_floating_card_plane("Stink_Split1", stink_p, loc=(-1.25, 2.25, 1.35), width=0.95, height=0.95, emission_strength=0.45)
+    bk.build_floating_card_plane("Stink_Split2", stink_p, loc=(-1.95, 3.8, 2.2), width=1.1, height=1.1, emission_strength=0.45)
+
+    # Bright right side: colorful houses, trees, flowers, sparkles & smiling Eli
+    bk.build_pitched_house(loc=(1.8, 3.6, 0.1), wall_color=(0.95, 0.42, 0.34, 1.0), roof_color=(0.20, 0.52, 0.92, 1.0), scale=2.4)
+    bk.build_pitched_house(loc=(2.6, 6.2, 0.1), wall_color=(0.30, 0.68, 0.94, 1.0), roof_color=(0.92, 0.54, 0.18, 1.0), scale=2.7)
+    bk.build_stylized_tree(loc=(2.35, 2.1, 0.1), scale=0.95)
+    bk.build_stylized_tree(loc=(0.95, 4.7, 0.1), scale=0.78)
+    eli_r = _hero("Eli_S3", loc=(0.78, 1.55, 0.1), rot_z=0.22, expr="happy", hair="spiky", emblem="star")
+    eli_r["root"].scale = (0.92, 0.92, 0.92)
+
+    sp_p = _tex("sparkle_s3.png", sp.render_particle_sprite, kind="sparkle")
+    s1 = bk.build_floating_card_plane("Spark_S3", sp_p, loc=(1.35, 1.6, 2.15), width=0.48, height=0.48, emission_strength=1.1)
+
+    TEX_DIR.mkdir(parents=True, exist_ok=True)
+    sign_p = Path(sp.render_plaque("NO CROSSING", TEX_DIR / "no_cross.png", bg_hex="#b91c1c", fg_hex="#ffffff", border_hex="#ffd60a"))
+    bk.build_floating_card_plane("Sign_NoCross", sign_p, loc=(0.0, 2.25, 1.15), width=0.98, height=0.48, emission_strength=0.25)
 
     pill_p = _tex("pill_rule1.png", sp.render_floating_pill, text="RULE #1", icon="none", style="yellow")
-    pill = bk.build_floating_card_plane("Pill_Rule1", pill_p, loc=(0.0, 1.8, 2.85), width=1.30, height=0.38, emission_strength=0.45)
+    pill = bk.build_floating_card_plane("Pill_Rule1", pill_p, loc=(0.0, 1.75, 2.72), width=1.28, height=0.36, emission_strength=0.45)
 
-    cam, target = sc.setup_camera_dof(scene, "CAM_S3", loc=(0.0, -3.2, 2.4), target_loc=(0.0, 2.8, 1.25), lens=34.0, fstop=4.5)
+    cam, target = sc.setup_camera_dof(scene, "CAM_S3", loc=(0.0, -2.9, 1.75), target_loc=(0.0, 2.3, 1.35), lens=34.0, fstop=4.2)
 
     def _upd(scn):
         t = (scn.frame_current - 1) / max(1, fps)
-        pill.location.z = 2.85 + 0.05 * math.sin(t * 3.8)
-        cam.location.x = 0.22 * math.sin(t * 1.4)
+        bk.animate_idle_bob(drab_npc, t, phase=0.5)
+        bk.animate_idle_bob(eli_r, t, phase=0.0)
+        bk.animate_arm_gesture(eli_r, "right", pitch_deg=-55 + 10 * math.sin(t * 4.5), roll_deg=15)
+        s1.location.z = 2.15 + 0.06 * math.sin(t * 5.0)
+        pill.location.z = 2.72 + 0.04 * math.sin(t * 3.8)
+        cam.location.x = 0.20 * math.sin(t * 1.4)
 
     bpy.app.handlers.frame_change_post.append(_upd)
 

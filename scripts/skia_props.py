@@ -395,9 +395,15 @@ def render_floating_pill(
         d.polygon([(hx - 28, hy - 2), (hx + 28, hy - 2), (hx, hy + 32)], fill=(239, 68, 68, 255))
         tx = 160
 
-    fnt = _load_pil_font(74)
-    bb = d.textbbox((0, 0), text, font=fnt)
-    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    font_size = 74
+    while font_size > 38:
+        fnt = _load_pil_font(font_size)
+        bb = d.textbbox((0, 0), text, font=fnt)
+        tw, th = bb[2] - bb[0], bb[3] - bb[1]
+        max_w = (W - 44) - (54 if icon == "none" else tx + 16)
+        if tw <= max_w:
+            break
+        font_size -= 4
     if icon == "none":
         tx = (W - tw) // 2
     ty = (H - th) // 2 - bb[1]
@@ -422,9 +428,14 @@ def render_speech_bubble(out_path: str | Path, text: str = "MAX!", tail: str = "
         d.polygon([(285, body_bottom - 10), (355, body_bottom - 10), (320, 304)], fill=(255, 255, 255, 255))
         d.line([(285, body_bottom - 4), (320, 304), (355, body_bottom - 4)], fill=(17, 17, 17, 255), width=14)
 
-    fnt = _load_pil_font(86)
-    bb = d.textbbox((0, 0), text, font=fnt)
-    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    font_size = 86
+    while font_size > 40:
+        fnt = _load_pil_font(font_size)
+        bb = d.textbbox((0, 0), text, font=fnt)
+        tw, th = bb[2] - bb[0], bb[3] - bb[1]
+        if tw <= W - 110:
+            break
+        font_size -= 4
     d.text(((W - tw) // 2, (body_bottom - 24 - th) // 2 + 18 - bb[1]), text, fill=(17, 17, 17, 255), font=fnt)
     img.save(str(out))
     return str(out)
