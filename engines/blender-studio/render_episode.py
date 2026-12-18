@@ -38,12 +38,12 @@ def parse_args():
     parser.add_argument("--shots-dir", default="tmp/shots")
     parser.add_argument("--stills-dir", default="tmp/stills")
     parser.add_argument("--fps", type=int, default=30)
-    parser.add_argument("--samples", type=int, default=32)
-    parser.add_argument("--still-samples", type=int, default=32)
-    parser.add_argument("--res-x", type=int, default=1080)
-    parser.add_argument("--res-y", type=int, default=1920)
-    parser.add_argument("--still-res-x", type=int, default=1080)
-    parser.add_argument("--still-res-y", type=int, default=1920)
+    parser.add_argument("--samples", type=int, default=16)
+    parser.add_argument("--still-samples", type=int, default=24)
+    parser.add_argument("--res-x", type=int, default=720)
+    parser.add_argument("--res-y", type=int, default=1280)
+    parser.add_argument("--still-res-x", type=int, default=720)
+    parser.add_argument("--still-res-y", type=int, default=1280)
     return parser.parse_args(argv)
 
 

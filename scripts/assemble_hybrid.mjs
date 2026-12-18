@@ -79,7 +79,7 @@ function formatAssTime(sec) {
   return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
 }
 
-function groupWordsIntoCaptionBeats(words, maxw = 3, maxc = 18) {
+function groupWordsIntoCaptionBeats(words, maxw = 3, maxc = 18, allowDangling = true) {
   const groups = [];
   let cur = [];
   for (let i = 0; i < words.length; i += 1) {
@@ -87,7 +87,7 @@ function groupWordsIntoCaptionBeats(words, maxw = 3, maxc = 18) {
     cur.push(w);
     const txt = cur.map((x) => x.w).join(' ');
     const stop = /[.,?!;:]$/.test(w.w);
-    const dangling = SMALL_WORDS.has(w.w.toLowerCase()) && i + 1 < words.length && cur.length < maxw + 1;
+    const dangling = allowDangling && SMALL_WORDS.has(w.w.toLowerCase()) && i + 1 < words.length && cur.length < maxw + 1;
     if (stop || ((cur.length >= maxw || txt.length >= maxc) && !dangling)) {
       groups.push(cur);
       cur = [];
@@ -111,7 +111,7 @@ function groupWordsIntoCaptionBeats(words, maxw = 3, maxc = 18) {
 function buildAssSubtitles(words, styleName) {
   const isBlocky = styleName === 'blocky-3d-story';
   const isRoblox = styleName === 'roblox-3d-story';
-  const beats = groupWordsIntoCaptionBeats(words, isBlocky || isRoblox ? 1 : 3, isBlocky || isRoblox ? 14 : 18);
+  const beats = groupWordsIntoCaptionBeats(words, isBlocky || isRoblox ? 1 : 3, isBlocky || isRoblox ? 24 : 18, !isRoblox);
   const header = [
     '[Script Info]',
     'ScriptType: v4.00+',

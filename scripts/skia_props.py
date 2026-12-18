@@ -53,7 +53,7 @@ def _draw_skia_plaque(text: str, bg_hex: str, fg_hex: str, border_hex: str, out_
 
     font_path = _find_open_font()
     tf = skia.Typeface.MakeFromFile(font_path) if font_path else skia.Typeface(None, skia.FontStyle.Bold())
-    font_size = 110 if len(text) <= 10 else 76
+    font_size = 96 if len(text) <= 8 else (78 if len(text) <= 12 else 64)
     font = skia.Font(tf, font_size)
     text_paint = skia.Paint(Color=skia.Color(*fg_rgba), AntiAlias=True)
 
@@ -76,7 +76,7 @@ def _draw_pil_plaque(text: str, bg_hex: str, fg_hex: str, border_hex: str, out_p
     d = ImageDraw.Draw(img)
     d.rounded_rectangle([16, 16, w - 16, h - 16], radius=20, outline=_hex_to_rgba(border_hex), width=12)
     font_path = _find_open_font()
-    font = ImageFont.truetype(font_path, 92 if len(text) <= 10 else 64) if font_path else ImageFont.load_default()
+    font = ImageFont.truetype(font_path, 80 if len(text) <= 8 else 60) if font_path else ImageFont.load_default()
     d.text((w // 2, h // 2), text, fill=_hex_to_rgba(fg_hex), font=font, anchor="mm")
     img.save(str(out_path))
 
@@ -153,8 +153,9 @@ def render_monitor_screen(
         return str(out)
 
 
-def render_oxygen_label(code: str = "OXYGEN", pct: str = "98%", out_path: Path | str = "/tmp/oxygen_lbl.png") -> str:
-    return render_plaque(f"{code} {pct}", out_path, bg_hex="#0f3a5c", fg_hex="#ffffff", border_hex="#38bdf8", w=512, h=256)
+def render_oxygen_label(code: str = "OXYGEN", pct: str = "", out_path: Path | str = "/tmp/oxygen_lbl.png") -> str:
+    label = f"{code} {pct}".strip() if pct else code
+    return render_plaque(label, out_path, bg_hex="#0f3a5c", fg_hex="#ffffff", border_hex="#38bdf8", w=640, h=256)
 
 
 def render_landscape_monitor(

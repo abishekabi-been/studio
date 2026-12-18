@@ -62,20 +62,21 @@ def enable_cycles_gpu(scene):
 
 def configure_cycles_agx(
     scene,
-    res_x=1080,
-    res_y=1920,
+    res_x=720,
+    res_y=1280,
     fps=30,
-    samples=32,
+    samples=16,
     high_contrast=False,
 ):
     enable_cycles_gpu(scene)
     scene.cycles.samples = int(samples)
     scene.cycles.use_adaptive_sampling = True
-    scene.cycles.adaptive_threshold = 0.03
+    scene.cycles.adaptive_threshold = 0.05
     scene.cycles.use_denoising = True
     try:
         scene.cycles.denoiser = "OPENIMAGEDENOISE"
         scene.cycles.denoising_input_passes = "RGB_ALBEDO_NORMAL"
+        scene.cycles.denoising_use_gpu = True
     except Exception:
         pass
     try:
@@ -83,12 +84,12 @@ def configure_cycles_agx(
     except Exception:
         pass
     scene.render.use_persistent_data = True
-    scene.cycles.max_bounces = 4
-    scene.cycles.diffuse_bounces = 2
-    scene.cycles.glossy_bounces = 2
-    scene.cycles.transmission_bounces = 4
+    scene.cycles.max_bounces = 3
+    scene.cycles.diffuse_bounces = 1
+    scene.cycles.glossy_bounces = 1
+    scene.cycles.transmission_bounces = 2
     scene.cycles.volume_bounces = 0
-    scene.cycles.transparent_max_bounces = 4
+    scene.cycles.transparent_max_bounces = 3
 
     scene.render.resolution_x = int(res_x)
     scene.render.resolution_y = int(res_y)
@@ -219,12 +220,26 @@ def setup_silo_lighting(scene, preset="silo_industrial", target_loc=(0.0, 0.0, 1
         bg.inputs["Strength"].default_value = 0.9
         return setup_three_point_lights(scene, target_loc, key_energy=280.0, rim_energy=360.0, fill_energy=140.0)
     if preset == "airlock_bloom":
-        bg.inputs["Color"].default_value = (0.78, 0.88, 1.0, 1.0)
-        bg.inputs["Strength"].default_value = 1.65
-        return setup_three_point_lights(scene, target_loc, key_energy=650.0, rim_energy=820.0, fill_energy=240.0)
+        bg.inputs["Color"].default_value = (0.28, 0.32, 0.40, 1.0)
+        bg.inputs["Strength"].default_value = 0.55
+        return setup_three_point_lights(scene, target_loc, key_energy=300.0, rim_energy=520.0, fill_energy=90.0)
     if preset == "valley_daylight":
         setup_studio_world(scene, "studio-sky")
-        return setup_three_point_lights(scene, target_loc, key_energy=580.0, rim_energy=640.0, fill_energy=190.0)
+        for n in nt.nodes:
+            if n.type == "BACKGROUND":
+                n.inputs["Strength"].default_value = 0.55
+        # Add crisp warm directional sun light for rich shadows and vivid grass/sky contrast
+        col = bpy.data.collections.get("COL_Lights") or bpy.data.collections.new("COL_Lights")
+        if col.name not in scene.collection.children:
+            scene.collection.children.link(col)
+        sun_d = bpy.data.lights.new(name="LGT_ValleySun", type="SUN")
+        sun_d.energy = 3.6
+        sun_d.angle = math.radians(2.5)
+        sun_d.color = (1.0, 0.96, 0.88)
+        sun_o = bpy.data.objects.new("LGT_ValleySun", sun_d)
+        sun_o.rotation_euler = (math.radians(48), math.radians(-18), math.radians(28))
+        col.objects.link(sun_o)
+        return setup_three_point_lights(scene, target_loc, key_energy=220.0, rim_energy=280.0, fill_energy=70.0)
     # silo_industrial
     bg.inputs["Color"].default_value = (0.04, 0.05, 0.07, 1.0)
     bg.inputs["Strength"].default_value = 0.65
