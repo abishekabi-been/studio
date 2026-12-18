@@ -664,7 +664,9 @@ def build_control_room(loc=(0, 0, 0)):
     return grp
 
 
-def build_stylized_tree(loc=(0, 0, 0), scale_f=1.0):
+def build_stylized_tree(loc=(0, 0, 0), scale_f=1.0, scale=None):
+    if scale is not None:
+        scale_f = scale
     mat_trunk = sc.make_pbr_material("MAT_TreeTrunk", base_color=(0.30, 0.16, 0.07, 1.0), roughness=0.80, bump_strength=0.18)
     mat_leaf = sc.make_pbr_material("MAT_TreeLeaf", base_color=(0.06, 0.34, 0.06, 1.0), roughness=0.64, bump_strength=0.16)
     grp = bpy.data.objects.new("Tree_Root", None)
@@ -763,4 +765,454 @@ def make_silo_cutaway_grid(cols=3, floors=5, loc=(0, 0, 0)):
             win.scale = (0.78, 0.14, 0.26)
             win.data.materials.append(mat_glow)
             win.parent = grp
+    return grp
+
+
+# ==============================================================================
+# GOOPIE-TOWN-V2 UGC-GRADE ROBLOX CHARACTERS, WORLD KIT & LIFE MOTION
+# ==============================================================================
+
+def _make_alpha_card_material(name, image_path, emission_strength=0.18, roughness=0.45):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Roughness"].default_value = roughness
+    if "Emission Strength" in bsdf.inputs:
+        bsdf.inputs["Emission Strength"].default_value = emission_strength
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = bpy.data.images.load(str(image_path), check_existing=True)
+    tex.extension = "CLIP"
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    if "Emission Color" in bsdf.inputs:
+        nt.links.new(tex.outputs["Color"], bsdf.inputs["Emission Color"])
+    elif "Emission" in bsdf.inputs:
+        nt.links.new(tex.outputs["Color"], bsdf.inputs["Emission"])
+    nt.links.new(tex.outputs["Alpha"], bsdf.inputs["Alpha"])
+    try:
+        mat.blend_method = "BLEND"
+    except Exception:
+        pass
+    return mat
+
+
+def build_floating_card_plane(name, image_path, loc=(0, 0, 2.2), width=1.1, height=0.40, rot_deg=(90, 0, 0), emission_strength=0.35):
+    bpy.ops.mesh.primitive_plane_add(size=1.0, location=loc, rotation=tuple(math.radians(a) for a in rot_deg))
+    obj = bpy.context.active_object
+    obj.name = name
+    obj.scale = (width, height, 1.0)
+    obj.data.materials.append(_make_alpha_card_material(f"MAT_{name}", image_path, emission_strength=emission_strength))
+    return obj
+
+
+def add_sculpted_hair(head_pivot, style="spiky", hair_color=(0.45, 0.22, 0.09, 1.0), acc_color=(0.90, 0.22, 0.20, 1.0), name="Hair"):
+    mat_hair = sc.make_pbr_material(f"MAT_{name}", base_color=hair_color, roughness=0.28, bump_strength=0.04)
+    mat_acc = sc.make_pbr_material(f"MAT_{name}_Acc", base_color=acc_color, roughness=0.32)
+    style = (style or "spiky").lower()
+
+    if style == "spiky":
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.295, segments=16, ring_count=10, location=(0, 0.02, 0.18))
+        cap = bpy.context.active_object
+        cap.scale = (1.02, 1.02, 0.56)
+        cap.data.materials.append(mat_hair)
+        cap.parent = head_pivot
+        spikes = [
+            ((0.0, -0.05, 0.34), (0.35, 0.0, 0.0), 0.13, 0.24),
+            ((-0.14, -0.02, 0.31), (0.25, -0.45, 0.2), 0.11, 0.22),
+            ((0.14, -0.02, 0.31), (0.25, 0.45, -0.2), 0.11, 0.22),
+            ((-0.20, 0.08, 0.26), (-0.2, -0.65, 0.0), 0.10, 0.20),
+            ((0.20, 0.08, 0.26), (-0.2, 0.65, 0.0), 0.10, 0.20),
+            ((0.0, 0.16, 0.28), (-0.55, 0.0, 0.0), 0.12, 0.22),
+            ((-0.10, -0.21, 0.22), (0.95, -0.20, 0.0), 0.08, 0.16),
+            ((0.10, -0.21, 0.22), (0.95, 0.20, 0.0), 0.08, 0.16),
+        ]
+        for loc, rot, r, d in spikes:
+            bpy.ops.mesh.primitive_cone_add(radius1=r, radius2=0.015, depth=d, vertices=10, location=loc, rotation=rot)
+            sp = bpy.context.active_object
+            sc.add_bevel_smooth(sp, 0.006, 1)
+            sp.data.materials.append(mat_hair)
+            sp.parent = head_pivot
+
+    elif style == "parted":
+        for sx in (-0.11, 0.11):
+            bpy.ops.mesh.primitive_uv_sphere_add(radius=0.19, segments=14, ring_count=8, location=(sx, -0.01, 0.17))
+            lobe = bpy.context.active_object
+            lobe.scale = (0.95, 1.15, 0.72)
+            lobe.data.materials.append(mat_hair)
+            lobe.parent = head_pivot
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0.18, 0.05))
+        back = bpy.context.active_object
+        back.scale = (0.48, 0.14, 0.34)
+        sc.add_bevel_smooth(back, 0.02, 2)
+        back.data.materials.append(mat_hair)
+        back.parent = head_pivot
+
+    elif style == "pigtails_bun":
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.27, segments=16, ring_count=10, location=(0, 0.03, 0.14))
+        cap = bpy.context.active_object
+        cap.scale = (1.02, 1.02, 0.62)
+        cap.data.materials.append(mat_hair)
+        cap.parent = head_pivot
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.14, segments=14, ring_count=10, location=(0, 0.08, 0.33))
+        bun = bpy.context.active_object
+        bun.data.materials.append(mat_hair)
+        bun.parent = head_pivot
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.11, minor_radius=0.022, location=(0, 0.08, 0.26))
+        band = bpy.context.active_object
+        band.data.materials.append(mat_acc)
+        band.parent = head_pivot
+
+    elif style == "elder_beard":
+        for sx in (-0.23, 0.23):
+            bpy.ops.mesh.primitive_uv_sphere_add(radius=0.09, segments=10, ring_count=8, location=(sx, 0.02, 0.10))
+            tuft = bpy.context.active_object
+            tuft.scale = (0.7, 1.2, 0.85)
+            tuft.data.materials.append(mat_hair)
+            tuft.parent = head_pivot
+        bpy.ops.mesh.primitive_cone_add(radius1=0.16, radius2=0.03, depth=0.38, vertices=12, location=(0, -0.22, -0.24), rotation=(math.radians(172), 0, 0))
+        beard = bpy.context.active_object
+        sc.add_bevel_smooth(beard, 0.01, 2)
+        beard.data.materials.append(mat_hair)
+        beard.parent = head_pivot
+        for sx, rz in ((-0.09, 0.28), (0.09, -0.28)):
+            bpy.ops.mesh.primitive_cone_add(radius1=0.045, radius2=0.01, depth=0.16, vertices=8, location=(sx, -0.26, -0.09), rotation=(0, math.radians(90 if sx < 0 else -90), rz))
+            stache = bpy.context.active_object
+            stache.data.materials.append(mat_hair)
+            stache.parent = head_pivot
+
+    elif style == "cap_headphones":
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.27, segments=16, ring_count=10, location=(0, 0.01, 0.16))
+        dome = bpy.context.active_object
+        dome.scale = (1.02, 1.05, 0.56)
+        dome.data.materials.append(mat_acc)
+        dome.parent = head_pivot
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, -0.26, 0.11))
+        brim = bpy.context.active_object
+        brim.scale = (0.38, 0.22, 0.035)
+        sc.add_bevel_smooth(brim, 0.01, 2)
+        brim.data.materials.append(mat_acc)
+        brim.parent = head_pivot
+        for sx in (-0.28, 0.28):
+            bpy.ops.mesh.primitive_cylinder_add(radius=0.11, depth=0.07, vertices=16, location=(sx, 0.0, 0.01), rotation=(0, math.radians(90), 0))
+            cup = bpy.context.active_object
+            sc.add_bevel_smooth(cup, 0.01, 2)
+            cup.data.materials.append(mat_hair)
+            cup.parent = head_pivot
+
+
+def make_goopie_character(
+    name="GoopieHero",
+    loc=(0, 0, 0),
+    rot_z=0.0,
+    skin=(0.96, 0.72, 0.52, 1.0),
+    shirt=(0.13, 0.50, 0.93, 1.0),
+    pants=(0.15, 0.22, 0.36, 1.0),
+    shoes=(0.92, 0.22, 0.20, 1.0),
+    hair_color=(0.48, 0.24, 0.10, 1.0),
+    hair_style="spiky",
+    face_path=None,
+    emblem_path=None,
+    scale=1.0,
+):
+    """UGC-grade beveled Roblox character with sculpted 3D hair, shirt decal, cuffs, and two-tone sneakers."""
+    mat_skin = sc.make_pbr_material(f"MAT_{name}_Skin", base_color=skin, roughness=0.40)
+    mat_shirt = sc.make_pbr_material(f"MAT_{name}_Shirt", base_color=shirt, roughness=0.48)
+    mat_pants = sc.make_pbr_material(f"MAT_{name}_Pants", base_color=pants, roughness=0.60)
+    mat_shoe = sc.make_pbr_material(f"MAT_{name}_Shoe", base_color=shoes, roughness=0.42)
+    mat_sole = sc.make_pbr_material(f"MAT_{name}_Sole", base_color=(0.96, 0.97, 0.99, 1.0), roughness=0.45)
+
+    root = bpy.data.objects.new(name, None)
+    root.location = loc
+    root.rotation_euler = (0, 0, rot_z)
+    root.scale = (scale, scale, scale)
+    _link(root)
+
+    legs = []
+    for side, sx in (("L", -0.14), ("R", 0.14)):
+        lp = bpy.data.objects.new(f"{name}_Leg_{side}", None)
+        lp.location = (sx, 0, 0.72)
+        _link(lp)
+        lp.parent = root
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, -0.31))
+        leg = bpy.context.active_object
+        leg.scale = (0.24, 0.24, 0.56)
+        sc.add_bevel_smooth(leg, 0.022, 2)
+        leg.data.materials.append(mat_pants)
+        leg.parent = lp
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, -0.02, -0.63))
+        shoe = bpy.context.active_object
+        shoe.scale = (0.25, 0.29, 0.10)
+        sc.add_bevel_smooth(shoe, 0.018, 2)
+        shoe.data.materials.append(mat_shoe)
+        shoe.parent = lp
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, -0.02, -0.69))
+        sole = bpy.context.active_object
+        sole.scale = (0.26, 0.30, 0.05)
+        sc.add_bevel_smooth(sole, 0.012, 2)
+        sole.data.materials.append(mat_sole)
+        sole.parent = lp
+        legs.append(lp)
+
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, 1.04))
+    torso = bpy.context.active_object
+    torso.scale = (0.54, 0.30, 0.64)
+    sc.add_bevel_smooth(torso, 0.024, 2)
+    torso.data.materials.append(mat_shirt)
+    torso.parent = root
+
+    if emblem_path:
+        bpy.ops.mesh.primitive_plane_add(size=1.0, location=(0, -0.153, 1.05), rotation=(math.radians(90), 0, 0))
+        em = bpy.context.active_object
+        em.scale = (0.44, 0.52, 1.0)
+        em.data.materials.append(_make_alpha_card_material(f"MAT_{name}_Emblem", emblem_path, emission_strength=0.05, roughness=0.45))
+        em.parent = root
+
+    arms = []
+    for side, sx in (("L", -0.40), ("R", 0.40)):
+        ap = bpy.data.objects.new(f"{name}_Arm_{side}", None)
+        ap.location = (sx, 0, 1.32)
+        _link(ap)
+        ap.parent = root
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, -0.18))
+        sleeve = bpy.context.active_object
+        sleeve.scale = (0.22, 0.22, 0.32)
+        sc.add_bevel_smooth(sleeve, 0.020, 2)
+        sleeve.data.materials.append(mat_shirt)
+        sleeve.parent = ap
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, -0.44))
+        hand = bpy.context.active_object
+        hand.scale = (0.20, 0.20, 0.24)
+        sc.add_bevel_smooth(hand, 0.022, 2)
+        hand.data.materials.append(mat_skin)
+        hand.parent = ap
+        arms.append(ap)
+
+    head_pivot = bpy.data.objects.new(f"{name}_Head", None)
+    head_pivot.location = (0, 0, 1.62)
+    _link(head_pivot)
+    head_pivot.parent = root
+
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.255, depth=0.46, vertices=24, location=(0, 0, 0))
+    head = bpy.context.active_object
+    sc.add_bevel_smooth(head, 0.038, 2)
+    head.data.materials.append(mat_skin)
+    head.parent = head_pivot
+
+    if face_path:
+        bpy.ops.mesh.primitive_plane_add(size=0.42, location=(0, -0.258, -0.01), rotation=(math.radians(90), 0, 0))
+        fp = bpy.context.active_object
+        fp.data.materials.append(_make_alpha_card_material(f"MAT_{name}_Face", face_path, emission_strength=0.04, roughness=0.40))
+        fp.parent = head_pivot
+
+    add_sculpted_hair(head_pivot, style=hair_style, hair_color=hair_color, name=f"{name}_Hair")
+    return {"root": root, "torso": torso, "head": head_pivot, "arms": arms, "legs": legs, "base_z": loc[2]}
+
+
+def animate_idle_bob(char_dict, t, phase=0.0, amp=0.022):
+    bz = char_dict.get("base_z", 0.0)
+    char_dict["root"].location.z = bz + amp * math.sin(t * 3.6 + phase)
+    char_dict["head"].rotation_euler.x = math.radians(2.5 * math.sin(t * 2.4 + phase))
+
+
+def animate_walk_cycle(char_dict, t, speed=5.2, stride=0.48):
+    s = math.sin(t * speed)
+    char_dict["legs"][0].rotation_euler.x = s * stride
+    char_dict["legs"][1].rotation_euler.x = -s * stride
+    char_dict["arms"][0].rotation_euler.x = -s * stride * 0.75
+    char_dict["arms"][1].rotation_euler.x = s * stride * 0.75
+    char_dict["root"].location.z = char_dict.get("base_z", 0.0) + abs(s) * 0.035
+
+
+def animate_head_look(char_dict, yaw_deg=0.0, pitch_deg=0.0):
+    char_dict["head"].rotation_euler.z = math.radians(yaw_deg)
+    char_dict["head"].rotation_euler.x = math.radians(pitch_deg)
+
+
+def animate_arm_gesture(char_dict, side="right", pitch_deg=-55.0, roll_deg=15.0):
+    idx = 1 if side == "right" else 0
+    sign = 1.0 if side == "right" else -1.0
+    char_dict["arms"][idx].rotation_euler = (math.radians(pitch_deg), math.radians(roll_deg * sign), 0.0)
+
+
+def build_goopie_town_street(loc=(0, 0, 0), drab=False):
+    """'100 Small Details' town main street: cobblestone + red brick runner, colorful townhouses, bunting flags, lamps & trees."""
+    grp = bpy.data.objects.new("GoopieTownStreet", None)
+    grp.location = loc
+    _link(grp)
+
+    mat_cobble = sc.make_cobblestone_material("MAT_TownCobble", scale=7.5, tint=(0.36, 0.35, 0.33, 1.0) if drab else (0.48, 0.52, 0.58, 1.0))
+    mat_brick = sc.make_brick_runner_material(
+        "MAT_TownBrick",
+        brick_col=(0.42, 0.38, 0.36, 1.0) if drab else (0.72, 0.22, 0.20, 1.0),
+        scale=6.5,
+    )
+    mat_grass = sc.make_textured_grass_material(
+        "MAT_TownGrass",
+        c_dark=(0.24, 0.25, 0.20, 1.0) if drab else (0.10, 0.42, 0.12, 1.0),
+        c_bright=(0.34, 0.34, 0.28, 1.0) if drab else (0.26, 0.66, 0.18, 1.0),
+    )
+
+    bpy.ops.mesh.primitive_plane_add(size=24.0, location=(0, 6.0, 0.0))
+    road = bpy.context.active_object
+    road.data.materials.append(mat_cobble)
+    road.parent = grp
+
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 6.0, 0.01))
+    runner = bpy.context.active_object
+    runner.scale = (2.1, 20.0, 0.04)
+    sc.add_bevel_smooth(runner, 0.015, 2)
+    runner.data.materials.append(mat_brick)
+    runner.parent = grp
+
+    for sx in (-6.5, 6.5):
+        bpy.ops.mesh.primitive_plane_add(size=10.0, location=(sx, 6.0, -0.005))
+        gp = bpy.context.active_object
+        gp.scale = (0.8, 2.2, 1.0)
+        gp.data.materials.append(mat_grass)
+        gp.parent = grp
+
+    house_pal = [
+        ((0.92, 0.36, 0.32, 1.0), (0.22, 0.36, 0.68, 1.0)),
+        ((0.30, 0.68, 0.94, 1.0), (0.86, 0.34, 0.18, 1.0)),
+        ((0.96, 0.78, 0.24, 1.0), (0.24, 0.56, 0.36, 1.0)),
+        ((0.72, 0.44, 0.88, 1.0), (0.92, 0.54, 0.20, 1.0)),
+    ]
+    mat_win = sc.make_pbr_material("MAT_TownWindow", base_color=(0.74, 0.90, 1.0, 1.0), emission_color=(1.0, 0.88, 0.55, 1.0), emission_strength=0.6 if drab else 1.2)
+    mat_frame = sc.make_pbr_material("MAT_TownTrim", base_color=(0.96, 0.96, 0.98, 1.0), roughness=0.4)
+
+    for row_i, y in enumerate((2.2, 5.4, 8.6, 11.8)):
+        for side_i, sx in enumerate((-3.2, 3.2)):
+            wc, rc = house_pal[(row_i + side_i) % len(house_pal)]
+            if drab:
+                wc = (0.38, 0.37, 0.35, 1.0)
+                rc = (0.26, 0.26, 0.25, 1.0)
+            mw = sc.make_pbr_material(f"MAT_TH_W_{row_i}_{side_i}", base_color=wc, roughness=0.52)
+            mr = sc.make_pbr_material(f"MAT_TH_R_{row_i}_{side_i}", base_color=rc, roughness=0.48)
+            bpy.ops.mesh.primitive_cube_add(size=1.0, location=(sx, y, 1.45))
+            hb = bpy.context.active_object
+            hb.scale = (2.3, 2.3, 2.9)
+            sc.add_bevel_smooth(hb, 0.03, 2)
+            hb.data.materials.append(mw)
+            hb.parent = grp
+            bpy.ops.mesh.primitive_cone_add(radius1=1.85, radius2=0.05, depth=1.35, vertices=4, location=(sx, y, 3.55), rotation=(0, 0, math.radians(45)))
+            rf = bpy.context.active_object
+            sc.add_bevel_smooth(rf, 0.02, 2)
+            rf.data.materials.append(mr)
+            rf.parent = grp
+            face_x = sx + (1.16 if sx < 0 else -1.16)
+            for wz in (1.05, 2.10):
+                bpy.ops.mesh.primitive_cube_add(size=1.0, location=(face_x, y, wz))
+                wf = bpy.context.active_object
+                wf.scale = (0.08, 0.72, 0.62)
+                wf.data.materials.append(mat_frame)
+                wf.parent = grp
+                bpy.ops.mesh.primitive_cube_add(size=1.0, location=(face_x + (0.02 if sx < 0 else -0.02), y, wz))
+                wg = bpy.context.active_object
+                wg.scale = (0.06, 0.56, 0.46)
+                wg.data.materials.append(mat_win)
+                wg.parent = grp
+
+    # Overhead bunting flags & string lights
+    flag_mats = [
+        sc.make_pbr_material("MAT_FlagRed", base_color=(0.94, 0.22, 0.22, 1.0), roughness=0.4),
+        sc.make_pbr_material("MAT_FlagYel", base_color=(0.98, 0.82, 0.16, 1.0), roughness=0.4),
+        sc.make_pbr_material("MAT_FlagBlu", base_color=(0.20, 0.58, 0.96, 1.0), roughness=0.4),
+        sc.make_pbr_material("MAT_FlagGrn", base_color=(0.22, 0.78, 0.34, 1.0), roughness=0.4),
+    ]
+    mat_wire = sc.make_pbr_material("MAT_Wire", base_color=(0.12, 0.12, 0.14, 1.0), roughness=0.5)
+    for y in (2.4, 5.6, 8.8):
+        bpy.ops.mesh.primitive_cylinder_add(radius=0.015, depth=4.4, location=(0, y, 2.95), rotation=(0, math.radians(90), 0))
+        wire = bpy.context.active_object
+        wire.data.materials.append(mat_wire)
+        wire.parent = grp
+        for fi, fx in enumerate((-1.6, -1.0, -0.4, 0.2, 0.8, 1.4)):
+            bpy.ops.mesh.primitive_cone_add(radius1=0.14, radius2=0.01, depth=0.26, vertices=3, location=(fx, y, 2.80), rotation=(math.radians(180), 0, 0))
+            fl = bpy.context.active_object
+            fl.data.materials.append(flag_mats[fi % len(flag_mats)])
+            fl.parent = grp
+
+    if not drab:
+        for tx, ty in ((-1.7, 3.8), (1.7, 3.8), (-1.7, 7.0), (1.7, 7.0)):
+            tr = build_stylized_tree(loc=(tx, ty, 0.0), scale=0.85)
+            tr.parent = grp
+    return grp
+
+
+def build_cozy_bedroom(loc=(0, 0, 0), poster_path=None):
+    """Lived-in toy-3D bedroom: striped wallpaper, hardwood floor, striped rug, bed, desk, monitor, lamp & string lights."""
+    grp = bpy.data.objects.new("CozyBedroom", None)
+    grp.location = loc
+    _link(grp)
+
+    mat_wall = sc.make_striped_wallpaper_material("MAT_BedWall", scale=14.0)
+    mat_floor = sc.make_hardwood_planks_material("MAT_BedFloor", scale=5.0)
+    mat_rug = sc.make_striped_wallpaper_material("MAT_PinkRug", c1=(0.98, 0.48, 0.72, 1.0), c2=(0.98, 0.94, 0.96, 1.0), scale=8.0)
+    mat_wood = sc.make_pbr_material("MAT_BedWood", base_color=(0.56, 0.34, 0.16, 1.0), roughness=0.45)
+    mat_blanket = sc.make_pbr_material("MAT_Blanket", base_color=(0.24, 0.56, 0.94, 1.0), roughness=0.65)
+    mat_pillow = sc.make_pbr_material("MAT_Pillow", base_color=(0.98, 0.98, 1.0, 1.0), roughness=0.60)
+    mat_lamp = sc.make_pbr_material("MAT_DeskLamp", base_color=(1.0, 0.90, 0.55, 1.0), emission_color=(1.0, 0.85, 0.45, 1.0), emission_strength=3.0)
+
+    bpy.ops.mesh.primitive_plane_add(size=8.0, location=(0, 0, 0))
+    fl = bpy.context.active_object
+    fl.data.materials.append(mat_floor)
+    fl.parent = grp
+
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 2.4, 1.8))
+    bw = bpy.context.active_object
+    bw.scale = (7.2, 0.14, 3.8)
+    bw.data.materials.append(mat_wall)
+    bw.parent = grp
+
+    for sx in (-2.4, 2.4):
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(sx, 0.2, 1.8))
+        sw = bpy.context.active_object
+        sw.scale = (0.14, 4.8, 3.8)
+        sw.data.materials.append(mat_wall)
+        sw.parent = grp
+
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, -0.2, 0.015))
+    rug = bpy.context.active_object
+    rug.scale = (2.2, 2.8, 0.025)
+    sc.add_bevel_smooth(rug, 0.01, 2)
+    rug.data.materials.append(mat_rug)
+    rug.parent = grp
+
+    # Bed on left
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(-1.45, 1.1, 0.30))
+    bed = bpy.context.active_object
+    bed.scale = (1.35, 2.1, 0.42)
+    sc.add_bevel_smooth(bed, 0.03, 2)
+    bed.data.materials.append(mat_blanket)
+    bed.parent = grp
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(-1.45, 1.95, 0.56))
+    pil = bpy.context.active_object
+    pil.scale = (0.85, 0.42, 0.18)
+    sc.add_bevel_smooth(pil, 0.04, 2)
+    pil.data.materials.append(mat_pillow)
+    pil.parent = grp
+
+    # Desk + lamp on right
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(1.35, 1.45, 0.78))
+    desk = bpy.context.active_object
+    desk.scale = (1.5, 0.85, 0.08)
+    sc.add_bevel_smooth(desk, 0.02, 2)
+    desk.data.materials.append(mat_wood)
+    desk.parent = grp
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.14, location=(1.85, 1.45, 1.05))
+    lamp = bpy.context.active_object
+    lamp.data.materials.append(mat_lamp)
+    lamp.parent = grp
+
+    # Wall clock
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.28, depth=0.06, vertices=24, location=(-0.9, 2.28, 2.15), rotation=(math.radians(90), 0, 0))
+    clk = bpy.context.active_object
+    clk.data.materials.append(mat_pillow)
+    clk.parent = grp
+
+    if poster_path:
+        p = build_floating_card_plane("BedroomPoster", poster_path, loc=(0.45, 2.28, 2.0), width=1.15, height=0.75, emission_strength=0.15)
+        p.parent = grp
     return grp

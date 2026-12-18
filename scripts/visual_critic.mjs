@@ -23,6 +23,7 @@ const execFileAsync = promisify(execFile);
 
 function resolveStyle(styleArg, episode) {
   if (styleArg && styleArg !== 'auto') return styleArg;
+  if (/goopie|pilot|lookdev/i.test(episode)) return 'goopie-town-v2';
   if (/silo|roblox/i.test(episode)) return 'roblox-3d-story';
   if (/everest|mega/i.test(episode)) return 'mega-engineering-3d';
   if (/ring|town|blocky/i.test(episode)) return 'blocky-3d-story';
@@ -56,6 +57,7 @@ function parseArgs(argv) {
     else if (a === '--out' && argv[i + 1]) opts.out = argv[++i];
     else if (a === '--fix-report' && argv[i + 1]) opts.fixReport = argv[++i];
     else if (a === '--diff-image' && argv[i + 1]) opts.diffImage = argv[++i];
+    else if (a === '--score-strip' && argv[i + 1]) opts.scoreStrip = argv[++i];
     else if (a === '--threshold' && argv[i + 1]) opts.threshold = Number(argv[++i]) || 8.5;
     else if (a === '--min-shot' && argv[i + 1]) opts.minShot = Number(argv[++i]) || 8.0;
     else if (a === '--final-pass') opts.finalPass = true;
@@ -290,7 +292,7 @@ async function runFinalVideoCompare({ opts, rootDir, epDir, rubricText, styleShe
     throw new Error(`Final MP4 not found for verification: ${videoPath}`);
   }
 
-  const maxDuration = opts.style === 'blocky-3d-story' || opts.style === 'roblox-3d-story' ? 178 : 59;
+  const maxDuration = opts.style === 'goopie-town-v2' || opts.style === 'blocky-3d-story' || opts.style === 'roblox-3d-story' ? 178 : 59;
   let qaPassed = false;
   let qaResult = null;
   let qaError = null;
@@ -523,6 +525,38 @@ async function main() {
   const refFrames = await loadReferenceKeyframes(rootDir, opts.style, opts.refKeyframesDir);
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+
+  if (opts.scoreStrip) {
+    if (!apiKey) {
+      throw new Error('GEMINI_API_KEY is required for --score-strip');
+    }
+    const stripPath = path.resolve(rootDir, opts.scoreStrip);
+    const stripBuf = await readFile(stripPath);
+    const parts = [
+      {
+        text: [
+          `You are a strict 3D animation art director comparing generated ${opts.style} frames (RIGHT of each pair) against @goopie_yt reference frames (LEFT of each pair).`,
+          `Grade strictly against the 10-point bar across: character_appeal, world_detail, lighting_color, diegetic_ui_gags, captions.`,
+          `Respond ONLY with valid JSON:`,
+          `{`,
+          `  "overall_average": 8.6,`,
+          `  "min_shot_score": 8.1,`,
+          `  "publish_ready": true,`,
+          `  "scores_breakdown": { "character_appeal": 8.5, "world_detail": 8.7, "lighting_color": 8.8, "diegetic_ui_gags": 8.5, "captions": 9.0 },`,
+          `  "strengths": ["..."],`,
+          `  "defects": ["specific visual gap vs reference..."],`,
+          `  "suggested_fixes": ["concrete bpy/skia fix..."]`,
+          `}`,
+        ].join('\n'),
+      },
+      { inlineData: { mimeType: mimeFromExt(stripPath), data: stripBuf.toString('base64') } },
+    ];
+    const parsed = await callGeminiCritic({ apiKey, model, parts });
+    await mkdir(path.dirname(outPath), { recursive: true });
+    await writeFile(outPath, JSON.stringify({ episode: opts.episode, style: opts.style, model, ...parsed }, null, 2), 'utf8');
+    console.log(`[VisualCritic] Strip scored -> avg=${parsed.overall_average}/10 publish_ready=${parsed.publish_ready}`);
+    return;
+  }
 
   if (opts.mode === 'final-video-compare') {
     await runFinalVideoCompare({

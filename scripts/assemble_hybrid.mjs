@@ -25,6 +25,7 @@ const SMALL_WORDS = new Set([
 
 function resolveStyle(styleArg, episode) {
   if (styleArg && styleArg !== 'auto') return styleArg;
+  if (/goopie|pilot|lookdev/i.test(episode)) return 'goopie-town-v2';
   if (/silo|roblox/i.test(episode)) return 'roblox-3d-story';
   if (/everest|mega/i.test(episode)) return 'mega-engineering-3d';
   if (/ring|town|blocky/i.test(episode)) return 'blocky-3d-story';
@@ -109,9 +110,15 @@ function groupWordsIntoCaptionBeats(words, maxw = 3, maxc = 18, allowDangling = 
 }
 
 function buildAssSubtitles(words, styleName) {
+  const isGoopie = styleName === 'goopie-town-v2';
   const isBlocky = styleName === 'blocky-3d-story';
   const isRoblox = styleName === 'roblox-3d-story';
-  const beats = groupWordsIntoCaptionBeats(words, isBlocky || isRoblox ? 1 : 3, isBlocky || isRoblox ? 24 : 18, !isRoblox);
+  const beats = groupWordsIntoCaptionBeats(
+    words,
+    isGoopie || isBlocky || isRoblox ? 1 : 3,
+    isGoopie || isBlocky || isRoblox ? 24 : 18,
+    !(isGoopie || isRoblox)
+  );
   const header = [
     '[Script Info]',
     'ScriptType: v4.00+',
@@ -122,11 +129,13 @@ function buildAssSubtitles(words, styleName) {
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    isRoblox
-      ? 'Style: ZackCap,DejaVu Sans,88,&H00FFFFFF,&H00FFFFFF,&H00000000,&HB8000000,-1,0,0,0,100,100,-0.5,0,1,4.2,3.2,2,72,150,420,1'
-      : isBlocky
-        ? 'Style: ZackCap,DejaVu Sans,84,&H00FFFFFF,&H00FFFFFF,&H00000000,&HD8000000,-1,0,0,0,100,100,-0.5,0,1,3.2,4.8,2,72,150,380,1'
-        : 'Style: ZackCap,DejaVu Sans,72,&H00FFFFFF,&H00FFFFFF,&H55000000,&HD0000000,-1,0,0,0,100,100,-0.5,0,1,2.2,4.5,2,72,150,380,1',
+    isGoopie
+      ? 'Style: ZackCap,DejaVu Sans,112,&H0035E1FF,&H0035E1FF,&H00000000,&HC0000000,-1,0,0,0,100,100,-0.5,0,1,7.5,2.8,2,72,150,415,1'
+      : isRoblox
+        ? 'Style: ZackCap,DejaVu Sans,88,&H00FFFFFF,&H00FFFFFF,&H00000000,&HB8000000,-1,0,0,0,100,100,-0.5,0,1,4.2,3.2,2,72,150,420,1'
+        : isBlocky
+          ? 'Style: ZackCap,DejaVu Sans,84,&H00FFFFFF,&H00FFFFFF,&H00000000,&HD8000000,-1,0,0,0,100,100,-0.5,0,1,3.2,4.8,2,72,150,380,1'
+          : 'Style: ZackCap,DejaVu Sans,72,&H00FFFFFF,&H00FFFFFF,&H55000000,&HD0000000,-1,0,0,0,100,100,-0.5,0,1,2.2,4.5,2,72,150,380,1',
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
@@ -134,7 +143,11 @@ function buildAssSubtitles(words, styleName) {
 
   const events = beats.map((b, idx) => {
     const cleanText = isRoblox ? b.text.toLowerCase() : b.text;
-    const text = isBlocky && idx % 2 === 1 ? `{\\c&H000AD6FF&}${cleanText}` : cleanText;
+    const text = isGoopie
+      ? `{\\fscx107\\fscy107\\t(0,85,\\fscx100\\fscy100)}${cleanText}`
+      : isBlocky && idx % 2 === 1
+        ? `{\\c&H000AD6FF&}${cleanText}`
+        : cleanText;
     return `Dialogue: 0,${formatAssTime(b.start)},${formatAssTime(b.end)},ZackCap,,0,0,0,,${text}`;
   });
   return [...header, ...events].join('\n');
@@ -178,11 +191,12 @@ async function buildMasterAudio({ voPath, timeline, audioDir }) {
   const dur = Math.max(10, Number(timeline.duration) || 35).toFixed(2);
 
   await runFfmpeg([
-    '-f', 'lavfi', '-i', `sine=f=110:d=${dur}:r=48000`,
-    '-f', 'lavfi', '-i', `sine=f=165:d=${dur}:r=48000`,
+    '-f', 'lavfi', '-i', `sine=f=130.81:d=${dur}:r=48000`,
+    '-f', 'lavfi', '-i', `sine=f=196.00:d=${dur}:r=48000`,
+    '-f', 'lavfi', '-i', `sine=f=261.63:d=${dur}:r=48000`,
     '-f', 'lavfi', '-i', `anoisesrc=d=${dur}:c=pink:r=48000`,
     '-filter_complex',
-    '[0:a][1:a]amix=inputs=2:normalize=0,lowpass=f=240,volume=0.045[pad];[2:a]lowpass=f=260,volume=0.02[air];[pad][air]amix=inputs=2:normalize=0,afade=t=in:st=0:d=0.6[bed]',
+    '[0:a][1:a][2:a]amix=inputs=3:normalize=0,lowpass=f=420,tremolo=f=2.4:d=0.35,volume=0.055[pad];[3:a]lowpass=f=280,volume=0.018[air];[pad][air]amix=inputs=2:normalize=0,afade=t=in:st=0:d=0.5[bed]',
     '-map', '[bed]', '-ac', '1', '-ar', '48000', bedPath,
   ]);
 
@@ -352,7 +366,7 @@ async function main() {
   ]);
 
   const maxDuration =
-    opts.style === 'blocky-3d-story' || opts.style === 'roblox-3d-story' || opts.engine === 'cinematic-2d'
+    opts.style === 'goopie-town-v2' || opts.style === 'blocky-3d-story' || opts.style === 'roblox-3d-story' || opts.engine === 'cinematic-2d'
       ? 178
       : 59;
   const qa = await probeAndValidateMp4(outMp4, { maxDuration });

@@ -389,3 +389,260 @@ def add_studio_floor(scene, z=0.0, color=(0.30, 0.58, 0.88, 1.0)):
         )
     )
     return floor
+
+
+def setup_goopie_lighting(scene, preset="bright_town_day"):
+    """5 lighting presets calibrated to @goopie_yt bright toy-3D & high-contrast storytelling."""
+    col = bpy.data.collections.get("COL_Lighting")
+    if not col:
+        col = bpy.data.collections.new("COL_Lighting")
+        scene.collection.children.link(col)
+    for obj in list(col.objects):
+        bpy.data.objects.remove(obj, do_unlink=True)
+
+    world = scene.world or bpy.data.worlds.new("GoopieWorld")
+    scene.world = world
+    world.use_nodes = True
+    nt = world.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputWorld")
+    bg = nt.nodes.new("ShaderNodeBackground")
+    nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
+
+    def _add_sun(name, rot_deg, energy, color, angle_deg=3.0):
+        ld = bpy.data.lights.new(name=name, type="SUN")
+        ld.energy = energy
+        ld.color = color
+        ld.angle = math.radians(angle_deg)
+        lo = bpy.data.objects.new(name, ld)
+        lo.rotation_euler = tuple(math.radians(a) for a in rot_deg)
+        col.objects.link(lo)
+        return lo
+
+    def _add_area(name, loc, rot_deg, energy, size, color):
+        ld = bpy.data.lights.new(name=name, type="AREA")
+        ld.energy = energy
+        ld.size = size
+        ld.color = color
+        lo = bpy.data.objects.new(name, ld)
+        lo.location = loc
+        lo.rotation_euler = tuple(math.radians(a) for a in rot_deg)
+        col.objects.link(lo)
+        return lo
+
+    if preset == "bright_town_day":
+        tc = nt.nodes.new("ShaderNodeTexCoord")
+        sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+        nt.links.new(tc.outputs["Generated"], sep.inputs["Vector"])
+        ramp = nt.nodes.new("ShaderNodeValToRGB")
+        ramp.color_ramp.elements[0].position = 0.0
+        ramp.color_ramp.elements[0].color = (0.52, 0.84, 1.0, 1.0)
+        ramp.color_ramp.elements[1].position = 0.65
+        ramp.color_ramp.elements[1].color = (0.18, 0.62, 0.98, 1.0)
+        nt.links.new(sep.outputs["Z"], ramp.inputs["Fac"])
+        noise = nt.nodes.new("ShaderNodeTexNoise")
+        noise.inputs["Scale"].default_value = 3.2
+        noise.inputs["Detail"].default_value = 4.0
+        nt.links.new(tc.outputs["Generated"], noise.inputs["Vector"])
+        cr_cloud = nt.nodes.new("ShaderNodeValToRGB")
+        cr_cloud.color_ramp.elements[0].position = 0.56
+        cr_cloud.color_ramp.elements[0].color = (0.0, 0.0, 0.0, 1.0)
+        cr_cloud.color_ramp.elements[1].position = 0.72
+        cr_cloud.color_ramp.elements[1].color = (1.0, 1.0, 1.0, 1.0)
+        nt.links.new(noise.outputs["Fac"], cr_cloud.inputs["Fac"])
+        mix = nt.nodes.new("ShaderNodeMix")
+        mix.data_type = "RGBA"
+        mix.inputs[7].default_value = (0.98, 0.99, 1.0, 1.0)
+        nt.links.new(cr_cloud.outputs["Color"], mix.inputs[0])
+        nt.links.new(ramp.outputs["Color"], mix.inputs[6])
+        nt.links.new(mix.outputs[2], bg.inputs["Color"])
+        bg.inputs["Strength"].default_value = 0.68
+        _add_sun("LGT_GoopieSun", (46, 12, -32), energy=3.4, color=(1.0, 0.96, 0.88), angle_deg=3.0)
+        _add_area("LGT_SkyFill", (-2.5, -4.0, 3.8), (58, 0, -25), energy=35, size=5.0, color=(0.82, 0.92, 1.0))
+
+    elif preset == "warm_interior":
+        bg.inputs["Color"].default_value = (0.88, 0.85, 0.80, 1.0)
+        bg.inputs["Strength"].default_value = 0.42
+        _add_area("LGT_CeilingMain", (0.0, -0.8, 3.4), (0, 0, 0), energy=115, size=3.4, color=(1.0, 0.96, 0.88))
+        _add_area("LGT_RoomBounce", (0.0, -3.6, 1.5), (78, 0, 0), energy=55, size=3.2, color=(0.94, 0.96, 1.0))
+        _add_area("LGT_WarmRim", (2.6, 1.4, 2.3), (55, 0, 140), energy=45, size=2.0, color=(1.0, 0.85, 0.65))
+
+    elif preset == "golden_sunset":
+        tc = nt.nodes.new("ShaderNodeTexCoord")
+        sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+        nt.links.new(tc.outputs["Generated"], sep.inputs["Vector"])
+        ramp = nt.nodes.new("ShaderNodeValToRGB")
+        ramp.color_ramp.elements[0].position = 0.0
+        ramp.color_ramp.elements[0].color = (1.0, 0.45, 0.30, 1.0)
+        e_mid = ramp.color_ramp.elements.new(0.42)
+        e_mid.color = (0.78, 0.34, 0.72, 1.0)
+        ramp.color_ramp.elements[2].position = 0.85
+        ramp.color_ramp.elements[2].color = (0.20, 0.16, 0.48, 1.0)
+        nt.links.new(sep.outputs["Z"], ramp.inputs["Fac"])
+        nt.links.new(ramp.outputs["Color"], bg.inputs["Color"])
+        bg.inputs["Strength"].default_value = 1.05
+        _add_sun("LGT_SunsetKey", (68, 8, -38), energy=3.6, color=(1.0, 0.74, 0.46), angle_deg=3.5)
+        _add_area("LGT_SunsetFill", (-2.8, -3.5, 2.4), (62, 0, -35), energy=55, size=4.0, color=(0.76, 0.68, 1.0))
+
+    elif preset == "suspense_night":
+        tc = nt.nodes.new("ShaderNodeTexCoord")
+        sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+        nt.links.new(tc.outputs["Generated"], sep.inputs["Vector"])
+        ramp = nt.nodes.new("ShaderNodeValToRGB")
+        ramp.color_ramp.elements[0].position = 0.0
+        ramp.color_ramp.elements[0].color = (0.14, 0.10, 0.34, 1.0)
+        ramp.color_ramp.elements[1].position = 0.75
+        ramp.color_ramp.elements[1].color = (0.04, 0.05, 0.18, 1.0)
+        nt.links.new(sep.outputs["Z"], ramp.inputs["Fac"])
+        nt.links.new(ramp.outputs["Color"], bg.inputs["Color"])
+        bg.inputs["Strength"].default_value = 0.85
+        _add_sun("LGT_MoonRim", (52, -14, 138), energy=2.1, color=(0.56, 0.72, 1.0), angle_deg=2.6)
+        _add_area("LGT_NightFill", (0.0, -3.8, 1.8), (74, 0, 0), energy=28, size=3.5, color=(0.45, 0.56, 0.92))
+
+    else:  # contrast_drab
+        bg.inputs["Color"].default_value = (0.42, 0.40, 0.37, 1.0)
+        bg.inputs["Strength"].default_value = 0.75
+        _add_sun("LGT_DrabSun", (52, 14, -28), energy=2.4, color=(0.88, 0.85, 0.80), angle_deg=5.0)
+        _add_area("LGT_DrabFill", (-2.0, -3.5, 2.5), (65, 0, -20), energy=35, size=4.0, color=(0.68, 0.67, 0.63))
+
+    try:
+        scene.view_settings.look = "AgX - High Contrast"
+        scene.view_settings.exposure = -0.12
+    except Exception:
+        pass
+
+
+def make_cobblestone_material(name="MAT_Cobblestone", scale=8.0, tint=(0.44, 0.46, 0.50, 1.0)):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    vor = nt.nodes.new("ShaderNodeTexVoronoi")
+    vor.feature = "DISTANCE_TO_EDGE"
+    vor.inputs["Scale"].default_value = scale
+    vor.inputs["Randomness"].default_value = 0.72
+    nt.links.new(tc.outputs["Object"], vor.inputs["Vector"])
+
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.04
+    ramp.color_ramp.elements[0].color = (0.18, 0.19, 0.22, 1.0)
+    ramp.color_ramp.elements[1].position = 0.14
+    ramp.color_ramp.elements[1].color = tint
+    nt.links.new(vor.outputs["Distance"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+    _set_input(bsdf, ["Roughness"], 0.68)
+
+    bump = nt.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.22
+    bump.inputs["Distance"].default_value = 0.02
+    nt.links.new(vor.outputs["Distance"], bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    return mat
+
+
+def make_brick_runner_material(name="MAT_BrickRunner", brick_col=(0.66, 0.20, 0.18, 1.0), mortar_col=(0.38, 0.34, 0.32, 1.0), scale=6.0):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    brick = nt.nodes.new("ShaderNodeTexBrick")
+    brick.inputs["Color1"].default_value = brick_col
+    brick.inputs["Color2"].default_value = (brick_col[0] * 0.82, brick_col[1] * 0.82, brick_col[2] * 0.82, 1.0)
+    brick.inputs["Mortar"].default_value = mortar_col
+    brick.inputs["Scale"].default_value = scale
+    brick.inputs["Mortar Size"].default_value = 0.03
+    nt.links.new(tc.outputs["Object"], brick.inputs["Vector"])
+    nt.links.new(brick.outputs["Color"], bsdf.inputs["Base Color"])
+    _set_input(bsdf, ["Roughness"], 0.65)
+
+    bump = nt.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.16
+    bump.inputs["Distance"].default_value = 0.015
+    nt.links.new(brick.outputs["Fac"], bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    return mat
+
+
+def make_striped_wallpaper_material(name="MAT_Wallpaper", c1=(0.56, 0.74, 0.96, 1.0), c2=(0.44, 0.64, 0.90, 1.0), scale=12.0):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    wave = nt.nodes.new("ShaderNodeTexWave")
+    wave.wave_type = "BANDS"
+    wave.bands_direction = "X"
+    wave.wave_profile = "SAW"
+    wave.inputs["Scale"].default_value = scale
+    nt.links.new(tc.outputs["Object"], wave.inputs["Vector"])
+
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.interpolation = "CONSTANT"
+    ramp.color_ramp.elements[0].position = 0.0
+    ramp.color_ramp.elements[0].color = c1
+    ramp.color_ramp.elements[1].position = 0.5
+    ramp.color_ramp.elements[1].color = c2
+    nt.links.new(wave.outputs["Fac"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+    _set_input(bsdf, ["Roughness"], 0.62)
+    return mat
+
+
+def make_hardwood_planks_material(name="MAT_Hardwood", c1=(0.52, 0.30, 0.14, 1.0), c2=(0.40, 0.22, 0.10, 1.0), scale=4.0):
+    return make_brick_runner_material(name=name, brick_col=c1, mortar_col=c2, scale=scale)
+
+
+def make_tatami_material(name="MAT_Tatami", scale=2.2):
+    return make_brick_runner_material(
+        name=name,
+        brick_col=(0.82, 0.78, 0.44, 1.0),
+        mortar_col=(0.14, 0.22, 0.14, 1.0),
+        scale=scale,
+    )
+
+
+def make_textured_grass_material(name="MAT_TexturedGrass", c_dark=(0.10, 0.38, 0.10, 1.0), c_bright=(0.24, 0.62, 0.16, 1.0)):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    noise = nt.nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 9.0
+    noise.inputs["Detail"].default_value = 8.0
+    noise.inputs["Roughness"].default_value = 0.68
+    nt.links.new(tc.outputs["Object"], noise.inputs["Vector"])
+
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.32
+    ramp.color_ramp.elements[0].color = c_dark
+    ramp.color_ramp.elements[1].position = 0.68
+    ramp.color_ramp.elements[1].color = c_bright
+    nt.links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+    _set_input(bsdf, ["Roughness"], 0.78)
+
+    bump = nt.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.22
+    bump.inputs["Distance"].default_value = 0.025
+    nt.links.new(noise.outputs["Fac"], bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    return mat
